@@ -35,6 +35,16 @@ Allow 1 to 64 simultaneous sessions. Values above one fix the receiver center
 and permit digital tuning within its captured bandwidth.
 Slow subscribers and excess connections are disconnected.
 .TP
+.B \-\-read\-only
+Lock the hardware center even with a single listener.
+.TP
+.B \-\-idle\-timeout DURATION
+Expire stopped sessions after inactivity. Default is 2m. Zero disables.
+.TP
+.B \-\-session\-timeout DURATION
+Limit total session duration, including streaming. Zero disables (default).
+Use a duration such as 30s, 15m or 1h.
+.TP
 .B \-\-signed
 Interpret exec samples as signed bytes.
 .TP
@@ -46,6 +56,9 @@ Print usage.
 .TP
 .BR \-V ", " \-\-version
 Print the development version.
+.SH LIMITS
+A session permits a burst of ten capture starts or active hardware retunes.
+The budget recovers at five per second. Excess requests end the session.
 .SH EXAMPLES
 .EX
 easyspyserv \-d rtl_tcp \-u localhost:1234

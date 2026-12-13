@@ -60,6 +60,10 @@ func encode(b []byte, format uint32) []byte {
 }
 func (c Config) Serve(conn net.Conn) error {
 	defer conn.Close()
+	if c.SessionTimeout > 0 {
+		expiry := time.AfterFunc(c.SessionTimeout, func() { conn.Close() })
+		defer expiry.Stop()
+	}
 	lo, hi, e := c.Limits()
 	if e != nil {
 		return e
@@ -75,7 +79,14 @@ func (c Config) Serve(conn net.Conn) error {
 	if hello.id != 0 || len(hello.body) < 4 || hello.body[3] != 2 {
 		return fmt.Errorf("expected v2 hello")
 	}
-	conn.SetReadDeadline(time.Time{})
+	refreshIdle := func(streaming bool) {
+		deadline := time.Time{}
+		if !streaming && c.IdleTimeout > 0 {
+			deadline = time.Now().Add(c.IdleTimeout)
+		}
+		conn.SetReadDeadline(deadline)
+	}
+	refreshIdle(false)
 	var seq [5]uint32
 	send := func(kind, stream uint32, b []byte) error {
 		conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
@@ -147,6 +158,7 @@ func (c Config) Serve(conn net.Conn) error {
 		display.next = time.Time{}
 		data, result, cancel = c.startCapture(context.Background(), 32)
 	}
+	var restarts restartBudget
 	format := uint32(1)
 	for {
 		select {
@@ -171,6 +183,9 @@ func (c Config) Serve(conn net.Conn) error {
 			if !ok {
 				return nil
 			}
+			if data == nil {
+				refreshIdle(false)
+			}
 			if cmd.id == 3 {
 				if e = send(2, 0, cmd.body); e != nil {
 					return e
@@ -193,9 +208,17 @@ func (c Config) Serve(conn net.Conn) error {
 				}
 				mode = v
 			case 1:
+				if v > 1 {
+					return fmt.Errorf("invalid stream switch")
+				}
 				if v == 0 {
 					stop()
-				} else if v == 1 && data == nil {
+					refreshIdle(false)
+				} else if data == nil {
+					if !restarts.allow(time.Now()) {
+						return fmt.Errorf("capture restart limit exceeded")
+					}
+					refreshIdle(true)
 					start()
 				}
 			case 100:
@@ -216,6 +239,9 @@ func (c Config) Serve(conn net.Conn) error {
 					target.tune(int64(v)-int64(c.Frequency), c.Rate)
 				} else if v != c.Frequency {
 					active := data != nil
+					if active && !restarts.allow(time.Now()) {
+						return fmt.Errorf("capture restart limit exceeded")
+					}
 					stop()
 					c.Frequency = v
 					if active {
@@ -265,4 +291,24 @@ func (c Config) Serve(conn net.Conn) error {
 			}
 		}
 	}
+}
+
+// Per-session token bucket limits process churn from rapid start/stop and tuning.
+type restartBudget struct {
+	last   time.Time
+	tokens float64
+}
+
+func (r *restartBudget) allow(now time.Time) bool {
+	if r.last.IsZero() {
+		r.tokens = 10
+	} else {
+		r.tokens = min(10, r.tokens+now.Sub(r.last).Seconds()*5)
+	}
+	r.last = now
+	if r.tokens < 1 {
+		return false
+	}
+	r.tokens--
+	return true
 }

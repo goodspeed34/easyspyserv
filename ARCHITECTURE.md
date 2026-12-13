@@ -20,7 +20,7 @@ The release matrix in docs/release.md tracks integration gaps.
 
 ## Shared capture and DSP
 
-Above one client, shared.go owns one fixed-center capture with a four-block
+In read-only mode or above one client, shared.go owns one fixed-center capture with a four-block
 input queue. It starts on first subscription and stops after the last departure.
 A single goroutine serializes joins, departures and immutable block distribution.
 Full subscriber queues cause disconnection. Slots count TCP sessions even when
@@ -38,3 +38,9 @@ waveform. Longer periods are generated per block. Absolute deadlines with
 fractional nanosecond carry compensate for late timer wakeups. A stall over
 100 ms resets the deadline to limit bursts. tests/qualify.py independently
 decodes each wire representation and measures end-to-end synthetic delivery.
+
+Stopped sessions use renewable read deadlines. Enabling capture clears the
+idle deadline. The optional lifetime timer closes the connection regardless of
+stream state. A per-session token bucket charges capture starts and active
+hardware retunes. It allows a burst of ten, refilling five tokens per second.
+This limit does not persist across reconnects.

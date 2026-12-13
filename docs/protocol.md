@@ -74,8 +74,9 @@ per-client decimation. A shared receiver needs control arbitration when listener
 join or leave, with client passbands constrained to the captured spectrum.
 Shared mode keeps the hardware fixed even when only one listener remains.
 The IQ and spectrum mixers accept offsets up to half the difference between
-input and output rates. Single mode retains hardware control. An idle connected
-client occupies a slot until disconnect. Dynamic controller handoff is pending.
+input and output rates. Single mode retains hardware control unless --read-only is set.
+Stopped sessions expire after two minutes of inactivity by default.
+Active hardware retunes and starts share a per-session restart budget. Dynamic controller handoff is pending.
 
 A [distributed configuration example](https://github.com/hoseake/RTL-SDR/blob/main/SDRSharp/SDRSharp/spyserver.config)
 also highlights deployment features: directory listing, station metadata, session

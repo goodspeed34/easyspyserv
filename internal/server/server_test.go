@@ -124,3 +124,19 @@ func TestExternalDriver(t *testing.T) {
 		t.Fatal("driver did not exit")
 	}
 }
+
+func TestRestartBudget(t *testing.T) {
+	var r restartBudget
+	now := time.Now()
+	for i := 0; i < 10; i++ {
+		if !r.allow(now) {
+			t.Fatal("burst blocked")
+		}
+	}
+	if r.allow(now) || r.allow(now.Add(199*time.Millisecond)) {
+		t.Fatal("excess start")
+	}
+	if !r.allow(now.Add(201 * time.Millisecond)) {
+		t.Fatal("did not refill")
+	}
+}

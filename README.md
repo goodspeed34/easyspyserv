@@ -28,6 +28,13 @@ allowing a center offset up to 900 kHz. Requests beyond that window are clamped
 within the device range. The default single listener can retune hardware and
 both streams follow that center.
 
+Use `--read-only` for the same center lock with a single listener.
+Stopped sessions expire after two minutes without commands. Change this with
+`--idle-timeout 30s` or disable it with zero. Use `--session-timeout 1h`
+to cap the entire connection including streaming (default unlimited).
+A session can start or restart capture ten times in a burst, then five times
+per second. Exceeding this budget closes the connection.
+
 Select IQ, U8 FFT or both. Spectrum output is capped at 20 frames/s. DINT4 and
 audio are unavailable. Excess connections and slow subscribers are disconnected.
 Choose a conservative client limit for the host CPU and network capacity.

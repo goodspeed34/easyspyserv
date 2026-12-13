@@ -32,7 +32,8 @@ claim. Record any unsupported reference features explicitly with trace evidence.
 - [ ] Complete the [hardware matrix](receivers.md) for each advertised device and firmware.
 - [ ] Probe actual rate, limits and precision. Test hot unplug, driver crash and recovery.
 - [x] Fuzz bounded frame reader for 15 seconds, 1,316,366 executions without failure.
-- [ ] Fuzz session command sequences and invalid settings. Bound idle sessions and retune churn.
+- [x] Test idle slot release, read-only control field, active lifetime expiry and per-session restart budget.
+- [ ] Fuzz session command sequences and invalid settings. Test rapid reconnects across sessions.
 - [ ] Test slow readers, cancellation, SIGTERM and child cleanup under load.
 - [x] Linux synthetic U8 loopback at 20 MS/s delivered 20,001,090 samples per second over 30 seconds with zero sequence gaps, 10,711,040 bytes server RSS at final report and 9.9% server CPU.
 - [ ] Run each maximum advertised rate for one hour. Record drops, RSS, CPU and throughput.

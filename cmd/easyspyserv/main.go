@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 )
 
 func main() {
@@ -20,6 +21,9 @@ func main() {
 	freq := flag.Uint64("freq", 100000000, "center frequency in Hz")
 	address := flag.String("upstream", "127.0.0.1:1234", "rtl_tcp address")
 	signed := flag.Bool("signed", false, "exec driver emits signed bytes")
+	idle := flag.Duration("idle-timeout", 2*time.Minute, "command timeout while stopped (0 disables)")
+	lifetime := flag.Duration("session-timeout", 0, "maximum session duration (0 disables)")
+	fixed := flag.Bool("read-only", false, "lock hardware center even for one listener")
 	clients := flag.Int("max-clients", 1, "connection limit (2-64 fixes the hardware center)")
 	help := flag.Bool("help", false, "show usage")
 	version := flag.Bool("version", false, "print version")
@@ -46,6 +50,10 @@ func main() {
 		fmt.Println("tone\nrtl\nrtl_tcp\nhackrf\nexec")
 		return
 	}
+	if *idle < 0 || *lifetime < 0 {
+		fmt.Fprintln(os.Stderr, "negative timeout")
+		os.Exit(2)
+	}
 	if *clients < 1 || *clients > 64 {
 		fmt.Fprintln(os.Stderr, "--max-clients must be 1 through 64")
 		os.Exit(2)
@@ -54,7 +62,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "driver arguments and --signed require --device exec")
 		os.Exit(2)
 	}
-	c := server.Config{Device: *device, Address: *address, Signed: *signed, Args: flag.Args(), Rate: uint32(*rate), Frequency: uint32(*freq)}
+	c := server.Config{IdleTimeout: *idle, SessionTimeout: *lifetime, Device: *device, Address: *address, Signed: *signed, Args: flag.Args(), Rate: uint32(*rate), Frequency: uint32(*freq)}
 	lo, hi, e := c.Limits()
 	if e != nil || *rate > 1<<32-1 || *freq < uint64(lo) || *freq > uint64(hi) {
 		fmt.Fprintln(os.Stderr, "invalid device, rate, frequency or missing exec program")
@@ -70,7 +78,7 @@ func main() {
 	context.AfterFunc(ctx, func() { l.Close() })
 	var wg sync.WaitGroup
 	defer wg.Wait()
-	if *clients > 1 {
+	if *clients > 1 || *fixed {
 		c = c.Shared(ctx)
 		defer c.Wait()
 	}

@@ -107,3 +107,25 @@ try:
 finally:
     p.terminate()
     assert p.wait(timeout=5) == 0
+
+# An idle client releases the sole slot. Continuous IQ is exempt from idle
+# expiry but subject to the configured absolute session duration.
+p = subprocess.Popen([exe, "-l", "127.0.0.1:0", "--read-only", "--idle-timeout=150ms",
+                      "--session-timeout=800ms", "-r", "320000"], stderr=subprocess.PIPE)
+try:
+    port = int(p.stderr.readline().split(b":")[-1])
+    for enable in [False, True]:
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as sock:
+            with sock.makefile("rb") as f:
+                sock.sendall(struct.pack("<3I", 0, 4, 0x020006a4))
+                frame(f, 0, 48)
+                assert frame(f, 1, 36)[:4] == bytes(4)
+                if enable:
+                    sock.sendall(struct.pack("<4I", 2, 8, 1, 1))
+                    data = f.read(100 * 8212)
+                    assert 20 * 8212 < len(data) < 100 * 8212
+                else:
+                    assert f.read(1) == b""
+finally:
+    p.terminate()
+    assert p.wait(timeout=5) == 0

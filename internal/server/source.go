@@ -14,12 +14,13 @@ import (
 )
 
 type Config struct {
-	shared          *hub
-	Device          string
-	Address         string
-	Args            []string
-	Signed          bool
-	Rate, Frequency uint32
+	IdleTimeout, SessionTimeout time.Duration
+	shared                      *hub
+	Device                      string
+	Address                     string
+	Args                        []string
+	Signed                      bool
+	Rate, Frequency             uint32
 }
 
 func (c Config) Limits() (uint32, uint32, error) {
