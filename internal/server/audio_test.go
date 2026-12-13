@@ -73,3 +73,27 @@ func TestAudioLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestAudioKernelCoverage(t *testing.T) {
+	for _, input := range []uint32{8000, 44100, 48000, 96000, 192000, 1234567, 2400000, 20000000} {
+		for _, rate := range []uint32{8000, 11025, 44100, 48000} {
+			a := defaultAudio()
+			a.rate = rate
+			d := newAudio(a, input, samples{})
+			var phase uint64
+			for i := 0; i < 4096; i++ {
+				phase += d.num
+				for phase >= d.den {
+					phase -= d.den
+					p := (phase*phases + d.num/2) / d.num
+					if d.kernel[p] == nil {
+						t.Fatalf("input %d rate %d phase %d", input, rate, p)
+					}
+				}
+				if phase == 0 {
+					break
+				}
+			}
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"slices"
 	"time"
 )
 
@@ -40,20 +41,31 @@ func read(r io.Reader) (command, error) {
 	_, e := io.ReadFull(r, b)
 	return command{le.Uint32(h[:]), b}, e
 }
-func encode(b []byte, format uint32) []byte {
+func encode(dst, b []byte, format uint32) []byte {
 	if format == 1 {
 		return b
 	}
-	out := make([]byte, 0, len(b)*int(format))
-	for _, v := range b {
-		x := int32(v) - 128
-		switch format {
-		case 2:
-			out = le.AppendUint16(out, uint16(x<<8))
-		case 3:
-			out = append(out, 0, 0, byte(x))
-		case 4:
-			out = le.AppendUint32(out, math.Float32bits(float32(x)/128))
+	out := slices.Grow(dst[:0], len(b)*int(format))
+	switch format {
+	case 2:
+		// Spread four bytes into the high bytes of signed little-endian words.
+		for len(b) >= 4 {
+			v := uint64(le.Uint32(b) ^ 0x80808080)
+			v = (v | v<<16) & 0x0000ffff0000ffff
+			v = (v | v<<8) & 0x00ff00ff00ff00ff
+			out = le.AppendUint64(out, v<<8)
+			b = b[4:]
+		}
+		for _, v := range b {
+			out = append(out, 0, v^128)
+		}
+	case 3:
+		for _, v := range b {
+			out = append(out, 0, 0, v^128)
+		}
+	case 4:
+		for _, v := range b {
+			out = le.AppendUint32(out, math.Float32bits((float32(v)-128)/128))
 		}
 	}
 	return out
@@ -88,11 +100,21 @@ func (c Config) Serve(conn net.Conn) error {
 	}
 	refreshIdle(false)
 	var seq [5]uint32
+	var header [20]byte
+	var parts [2][]byte
+	var packet net.Buffers
 	send := func(kind, stream uint32, b []byte) error {
 		conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		h := words(version, kind, stream, seq[stream], uint32(len(b)))
+		le.PutUint32(header[:], version)
+		le.PutUint32(header[4:], kind)
+		le.PutUint32(header[8:], stream)
+		le.PutUint32(header[12:], seq[stream])
+		le.PutUint32(header[16:], uint32(len(b)))
 		seq[stream]++
-		_, err := conn.Write(append(h, b...))
+		// WriteTo uses scatter/gather on TCP and consumes the slice headers.
+		parts[0], parts[1] = header[:], b
+		packet = parts[:]
+		_, err := packet.WriteTo(conn)
 		return err
 	}
 	var iq channel

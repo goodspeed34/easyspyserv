@@ -76,3 +76,26 @@ restores positive or negative audio pitch and the real component becomes mono
 PCM. Audio configuration, delay lines and oscillator state belong to one
 session. Changing AF parameters discards pending audio and restarts only the
 AF pipeline. File EOF sends pending audio without padding the FIR tail.
+
+## Streaming performance
+
+TCP sends use scatter/gather writes for the 20-byte header and payload.
+The session finishes each synchronous write before reusing the buffers.
+Full-rate IQ borrows the immutable capture block for matching integer
+formats or for matching float32 after checking every magnitude. Other
+conversions reuse session storage. Direct integer narrowing rounds ties
+away from zero and saturates the positive endpoint.
+
+The half-band filter keeps a mirrored history for the symmetric tap pairs
+and a separate delay line for the center tap. During spectrum refresh gaps
+the mixer still advances once per input. Only a suffix must pass through
+the filters. At depth d, keeping 64 inputs per stage requires at most
+64 × (2^d − 1) original samples, plus alignment to a whole decimation group.
+Full-rate spectrum skips unused input completely. Each session reuses its
+Hann window and pixel buffer. FFT stages share immutable twiddle factors
+initialized on first use, bounded by the 32768-point transform limit.
+
+The audio resampler builds at most 65 coefficient sets per configuration.
+For phase increment N and denominator D, the residual phase after each
+output is a multiple of gcd(N, D) below N. Small ratios need only the
+corresponding subset of the fractional-delay table.

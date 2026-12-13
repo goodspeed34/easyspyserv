@@ -132,3 +132,11 @@ This transfers about 144 GB over loopback in an hour, without saving samples.
 The test reports cumulative throughput and sequence continuity every ten
 seconds, plus server CPU and RSS on Linux. A sequence gap or delivery below
 98% of the requested rate fails the run. This tests the synthetic source only.
+
+## Measuring processing cost
+
+Run `go test ./internal/server -run '^$' -bench . -benchmem` for synthetic
+4096-pair blocks and audio startup. For full-rate integer WAV playback, select the matching
+8-, 16- or 24-bit IQ format to skip conversion. Normalized float32 can also
+pass through after a range check. Playback still follows the
+recorded sample rate. See [benchmark results](docs/release.md).

@@ -67,7 +67,7 @@ func TestBadFrames(t *testing.T) {
 }
 func TestEncoding(t *testing.T) {
 	for i, want := range [][]byte{{0}, {0, 128}, {0, 0, 128}, {0, 0, 128, 191}} {
-		if got := encode([]byte{0}, uint32(i+1)); !bytes.Equal(got, want) {
+		if got := encode(nil, []byte{0}, uint32(i+1)); !bytes.Equal(got, want) {
 			t.Fatal(got)
 		}
 	}

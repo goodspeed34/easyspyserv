@@ -56,7 +56,7 @@ const tapsAF = 257
 type audioDSP struct {
 	audioConfig
 	tuner           channel
-	kernel          [phases + 1][tapsAF]float64
+	kernel          [phases + 1]*[tapsAF]float64
 	history         [2 * tapsAF]complex128
 	pos             int
 	osc, step       complex128
@@ -82,7 +82,20 @@ func newAudio(a audioConfig, input uint32, src samples) *audioDSP {
 	d.den = uint64(input)
 	d.num = uint64(a.rate) << d.tuner.depth
 	cutoff := float64(a.width) / fs
-	for p := range d.kernel {
+	// Residual phase is always a multiple of gcd(num, den) below num.
+	// Simple rate ratios need only a few of the 65 possible kernels.
+	g, r := d.num, d.den
+	for r != 0 {
+		g, r = r, g%r
+	}
+	count := d.num / g
+	kernels := make([][tapsAF]float64, min(count, phases+1))
+	for index := range kernels {
+		p := uint64(index)
+		if count <= phases {
+			p = (p*phases + count/2) / count
+		}
+		d.kernel[p] = &kernels[index]
 		var sum float64
 		for i := range d.kernel[p] {
 			x := float64(i-tapsAF/2) - float64(p)/phases
@@ -116,7 +129,8 @@ func (d *audioDSP) process(b []byte, emit func([]byte) error) error {
 			var y complex128
 			x := d.history[d.pos : d.pos+tapsAF]
 			for i, h := range d.kernel[p] {
-				y += x[i] * complex(h, 0)
+				z := x[i]
+				y += complex(real(z)*h, imag(z)*h)
 			}
 			v := real(y * d.osc)
 			d.osc *= d.step

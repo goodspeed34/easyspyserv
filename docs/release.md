@@ -48,3 +48,49 @@ claim. Record any unsupported reference features explicitly with trace evidence.
 - [x] Cross-compile Windows x86 and x64 helpers and mock DLLs. Verify Go transport with a stand-in process on Linux.
 - [ ] Run the mock DLL end to end on Windows for each bitness. Test actual receivers and driver versions, rate selection, retuning and shutdown.
 - [ ] Check independent real-world recorder files and sustained large-file playback.
+
+## IQ, spectrum and audio benchmarks
+
+Linux amd64, i7-1165G7, Go 1.26.8. The same performance_test.go ran on
+cf8cc37 and the optimized tree. Values are median nanoseconds per 4096 IQ
+pairs, except AudioStart which measures one 48 kHz initialization.
+Run `go test ./internal/server -run '^$' -bench . -benchmem -benchtime=250ms -count=3`.
+
+| Benchmark | Before (ns) | After (ns) | Speedup |
+| --- | ---: | ---: | ---: |
+| IQ/PCM16 | 63,115 | 3.55 | 17,773.87× |
+| IQ/PCM24 | 68,822 | 3.52 | 19,523.97× |
+| IQ/U8toS16 | 7,286 | 2,974.00 | 2.45× |
+| IQ/TunedU8 | 129,960 | 77,057.00 | 1.69× |
+| IQ/PCM16toFloat | 34,074 | 7,742.00 | 4.40× |
+| IQ/PCM16toU8 | 65,878 | 13,857.00 | 4.75× |
+| IQ/U8toFloat | 11,829 | 5,694.00 | 2.08× |
+| Spectrum | 24,920 | 1,120.00 | 22.25× |
+| Audio/48000 | 1,294,295 | 1,030,234.00 | 1.26× |
+| Audio/2400000 | 165,995 | 101,918.00 | 1.63× |
+| TunedSpectrum | 117,710 | 13,591.00 | 8.66× |
+| AudioStart | 422,883 | 28,788.00 | 14.69× |
+| FloatIQ | 45,376 | 5,418.00 | 8.38× |
+
+Matching PCM timings measure returning a slice without reading the payload.
+Spectrum uses 1024 columns at simulated 2.4 MS/s with a 20 Hz refresh limit.
+Tuned IQ and tuned spectrum use stage 2. Timings exclude file and socket I/O.
+A separate synthetic comparison against cf8cc37 produced identical SHA-256
+digests for IQ, spectrum and audio across six input representations, all
+IQ decimation depths and four output formats.
+
+### Synthetic TCP delivery
+
+Ran `python3 tests/qualify.py bin/easyspyserv --seconds 30 --rate 20000000`
+on loopback before and after the second pass, which introduced scatter/gather
+writes. Both builds verified all four IQ formats and had zero U8 sequence gaps.
+
+| Build | IQ pairs/s | CPU (% of one core) | Final RSS (bytes) |
+| --- | ---: | ---: | ---: |
+| First pass | 20,001,333 | 9.80 | 10,592,256 |
+| Second pass | 20,001,176 | 8.13 | 5,967,872 |
+
+These are single runs with a paced synthetic source. They do not establish
+maximum throughput or hardware compatibility. Linux vet, tests, race detector,
+build, smoke.py, streams.py and playback.py passed. Cross-builds succeeded for
+Windows 386 and amd64, Darwin arm64 and Linux arm64.

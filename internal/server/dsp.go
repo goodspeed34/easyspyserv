@@ -2,7 +2,10 @@ package server
 
 import (
 	"math"
+	"math/bits"
 	"math/cmplx"
+	"slices"
+	"sync"
 	"time"
 )
 
@@ -25,22 +28,36 @@ var taps = func() [16]float64 {
 	return h
 }()
 
+// Mirror the odd samples so every symmetric pair is available without
+// wrapping the index inside the dot product. Even samples only need a delay.
 type halfBand struct {
-	history [64]complex128
-	pos     int
+	odd  [64]complex128
+	even [16]complex128
+	pos  int
 }
 
 func (f *halfBand) down(x []complex128) []complex128 {
+	p := f.pos
 	for j := 0; j < len(x); j += 2 {
-		f.pos = (f.pos + 2) & 63
-		p := f.pos
-		f.history[(p-1)&63], f.history[p] = x[j], x[j+1]
-		y := f.history[(p-31)&63] * .5
-		for k, a := range taps {
-			y += complex(a, 0) * (f.history[(p-2*k)&63] + f.history[(p-62+2*k)&63])
+		p = (p - 1) & 31
+		f.even[p&15] = x[j]
+		f.odd[p], f.odd[p+32] = x[j+1], x[j+1]
+		h := f.odd[p : p+32]
+		y := f.even[(p+15)&15] * .5
+		// Four taps per iteration retain the original summation order.
+		for k := 0; k < 16; k += 4 {
+			z0 := h[k] + h[31-k]
+			y += complex(taps[k]*real(z0), taps[k]*imag(z0))
+			z1 := h[k+1] + h[30-k]
+			y += complex(taps[k+1]*real(z1), taps[k+1]*imag(z1))
+			z2 := h[k+2] + h[29-k]
+			y += complex(taps[k+2]*real(z2), taps[k+2]*imag(z2))
+			z3 := h[k+3] + h[28-k]
+			y += complex(taps[k+3]*real(z3), taps[k+3]*imag(z3))
 		}
 		x[j/2] = y
 	}
+	f.pos = p
 	return x[:len(x)/2]
 }
 
@@ -51,6 +68,7 @@ type channel struct {
 	depth     uint32
 	filters   [12]halfBand
 	scratch   []complex128
+	output    []byte
 }
 
 func (c *channel) filter(b []byte) []complex128 {
@@ -59,32 +77,134 @@ func (c *channel) filter(b []byte) []complex128 {
 		c.scratch = make([]complex128, len(b)/stride)
 	}
 	x := c.scratch[:len(b)/stride]
-	for i := range x {
-		x[i] = complex(c.input.value(b[stride*i:]), c.input.value(b[stride*i+stride/2:]))
+	if stride == 2 {
+		for i := range x {
+			x[i] = complex((float64(b[2*i])-128)/128, (float64(b[2*i+1])-128)/128)
+		}
+	} else if stride == 4 {
+		for i := range x {
+			x[i] = complex(float64(int16(le.Uint16(b[4*i:])))/32768, float64(int16(le.Uint16(b[4*i+2:])))/32768)
+		}
+	} else {
+		for i := range x {
+			x[i] = complex(c.input.value(b[stride*i:]), c.input.value(b[stride*i+stride/2:]))
+		}
 	}
 	if c.step != 0 && c.step != 1 {
+		osc, step := c.osc, c.step
 		for i := range x {
-			x[i] *= c.osc
-			c.osc *= c.step
+			x[i] *= osc
+			osc *= step
 		}
-		c.osc /= complex(cmplx.Abs(c.osc), 0)
+		c.osc = osc / complex(cmplx.Abs(osc), 0)
 	}
 	for i := uint32(0); i < c.depth; i++ {
 		x = c.filters[i].down(x[:len(x)&^1])
 	}
 	return x
 }
+
+func (c *channel) passthrough() bool { return c.depth == 0 && (c.step == 0 || c.step == 1) }
+
+// The caller must finish sending the returned slice before the next call.
 func (c *channel) iq(b []byte, format uint32) []byte {
-	if c.depth == 0 && c.input.bytes() == 1 {
-		return encode(b, format)
+	if c.passthrough() {
+		width := c.input.bytes()
+		// Integer PCM and wire IQ share the same little-endian representation.
+		// Wire format 4 is float, even for 32-bit integer input.
+		if c.input.floating {
+			if width == 4 && format == 4 && normalizedFloat32(b) {
+				return b
+			}
+			out := slices.Grow(c.output[:0], len(b)/width*int(format))
+			for len(b) >= width {
+				out = appendPCM(out, c.input.value(b), format)
+				b = b[width:]
+			}
+			c.output = out
+			return out
+		}
+		if format <= 3 && width == int(format) {
+			return b
+		}
+		if width >= 2 && width <= 4 {
+			c.output = convertInteger(c.output, b, width, format)
+			return c.output
+		}
+		if width == 1 {
+			c.output = encode(c.output, b, format)
+			return c.output
+		}
 	}
 	x := c.filter(b)
-	out := make([]byte, 0, len(x)*2*int(format))
+	out := slices.Grow(c.output[:0], len(x)*2*int(format))
 	for _, z := range x {
 		out = appendPCM(out, real(z), format)
 		out = appendPCM(out, imag(z), format)
 	}
+	c.output = out
 	return out
+}
+
+// IEEE 754 magnitudes sort as unsigned integers. This rejects NaNs and
+// infinities as well as samples that must be clipped before transmission.
+func normalizedFloat32(b []byte) bool {
+	for len(b) >= 4 {
+		if le.Uint32(b)&0x7fffffff > 0x3f800000 {
+			return false
+		}
+		b = b[4:]
+	}
+	return len(b) == 0
+}
+
+// Convert left-justified signed PCM directly, without complex scratch space.
+// For narrowing, round ties away from zero and saturate the positive endpoint.
+func convertInteger(dst, b []byte, width int, format uint32) []byte {
+	out := slices.Grow(dst[:0], len(b)/width*int(format))
+	if width == 2 && format == 3 {
+		for len(b) >= 2 {
+			out = append(out, 0, b[0], b[1])
+			b = b[2:]
+		}
+		return out
+	}
+	if width == 2 && format == 4 {
+		for len(b) >= 2 {
+			v := int16(le.Uint16(b))
+			out = le.AppendUint32(out, math.Float32bits(float32(v)/32768))
+			b = b[2:]
+		}
+		return out
+	}
+	for len(b) >= width {
+		var v int32
+		switch width {
+		case 2:
+			v = int32(le.Uint16(b)) << 16
+		case 3:
+			v = int32(le.Uint16(b))<<8 | int32(b[2])<<24
+		case 4:
+			v = int32(le.Uint32(b))
+		}
+		switch format {
+		case 4:
+			out = le.AppendUint32(out, math.Float32bits(float32(v)/2147483648))
+		case 1:
+			out = append(out, byte(min(127, roundShift(v, 24))+128))
+		case 2:
+			out = le.AppendUint16(out, uint16(min(32767, roundShift(v, 16))))
+		case 3:
+			n := min(8388607, roundShift(v, 8))
+			out = append(out, byte(n), byte(n>>8), byte(n>>16))
+		}
+		b = b[width:]
+	}
+	return out
+}
+
+func roundShift(v int32, bits uint) int32 {
+	return int32((int64(v) + (1 << (bits - 1)) + int64(v>>31)) >> bits)
 }
 
 func appendPCM(out []byte, v float64, format uint32) []byte {
@@ -103,6 +223,27 @@ func appendPCM(out []byte, v float64, format uint32) []byte {
 	}
 }
 
+// Each power-of-two stage shares one immutable twiddle table across
+// sessions. Build in recurrence order to preserve the original rounding.
+var twiddles [16]struct {
+	once  sync.Once
+	roots []complex128
+}
+
+func rootsFor(n int) []complex128 {
+	t := &twiddles[bits.TrailingZeros(uint(n))]
+	t.once.Do(func() {
+		t.roots = make([]complex128, n/2)
+		step := cmplx.Rect(1, -2*math.Pi/float64(n))
+		w := complex(1, 0)
+		for k := range t.roots {
+			t.roots[k] = w
+			w *= step
+		}
+	})
+	return t.roots
+}
+
 // In-place radix-2 transform in natural frequency order.
 func fft(x []complex128) {
 	for i, j := 1, 0; i < len(x); i++ {
@@ -117,13 +258,12 @@ func fft(x []complex128) {
 		}
 	}
 	for n := 2; n <= len(x); n *= 2 {
-		step := cmplx.Rect(1, -2*math.Pi/float64(n))
+		roots := rootsFor(n)
 		for start := 0; start < len(x); start += n {
-			w := complex(1, 0)
-			for k := start; k < start+n/2; k++ {
-				a, b := x[k], w*x[k+n/2]
-				x[k], x[k+n/2] = a+b, a-b
-				w *= step
+			left, right := x[start:start+n/2], x[start+n/2:start+n]
+			for k, w := range roots {
+				a, b := left[k], w*right[k]
+				left[k], right[k] = a+b, a-b
 			}
 		}
 	}
@@ -134,33 +274,76 @@ type spectrum struct {
 	width        int
 	offset, span float64
 	pending      []complex128
+	window       []float64
+	pixels       []byte
 	next         time.Time
 }
 
+// Each stage retains at most 64 inputs. A suffix covering all cascaded
+// histories replaces everything the skipped prefix could contribute.
+// Drop only whole decimation groups and advance the mixer in the same order.
+func (s *spectrum) advance(b []byte) {
+	group := 1 << s.depth
+	stride := 2 * s.input.bytes()
+	skip := (len(b)/stride - 64*(group-1)) &^ (group - 1)
+	if skip > 0 {
+		if s.step != 0 && s.step != 1 {
+			osc := s.osc
+			for i := 0; i < skip; i++ {
+				osc *= s.step
+			}
+			s.osc = osc
+		}
+		b = b[skip*stride:]
+	}
+	s.filter(b)
+}
+
 func (s *spectrum) frame(b []byte, now time.Time) []byte {
-	x := s.filter(b)
 	if now.Before(s.next) {
+		// Only stateful channels need the intervening samples.
+		if !s.passthrough() {
+			s.advance(b)
+		}
 		return nil
 	}
 	n := 1024
 	for n < s.width {
 		n *= 2
 	}
-	s.pending = append(s.pending, x...)
+	if s.passthrough() {
+		b = b[:min(len(b), (n-len(s.pending))*2*s.input.bytes())]
+	}
+	x := s.filter(b)
+	if cap(s.pending) < n {
+		s.pending = slices.Grow(s.pending, n-len(s.pending))
+	}
+	s.pending = append(s.pending, x[:min(len(x), n-len(s.pending))]...)
 	if len(s.pending) < n {
 		return nil
 	}
 	buf := s.pending[:n]
 	s.pending = s.pending[:0]
 	s.next = now.Add(time.Second / 20)
-	for i := range buf {
-		win := (1 - math.Cos(2*math.Pi*float64(i)/float64(n))) / float64(n)
+	if len(s.window) != n {
+		s.window = make([]float64, n)
+		for i := range s.window {
+			s.window[i] = (1 - math.Cos(2*math.Pi*float64(i)/float64(n))) / float64(n)
+		}
+	}
+	for i, win := range s.window {
 		buf[i] *= complex(win, 0)
 	}
 	fft(buf)
-	pixels := make([]byte, s.width)
+	if len(s.pixels) != s.width {
+		s.pixels = make([]byte, s.width)
+	} else {
+		clear(s.pixels)
+	}
+	pixels := s.pixels
+	shift := bits.TrailingZeros(uint(n))
 	for i, z := range buf {
-		col := (i + n/2) % n * s.width / n
+		col := (i ^ (n / 2)) * s.width >> shift
 		db := 10 * math.Log10(real(z)*real(z)+imag(z)*imag(z))
 		level := byte(max(0, min(255, math.Round(255*(1+(db+s.offset)/s.span)))))
 		pixels[col] = max(pixels[col], level)
