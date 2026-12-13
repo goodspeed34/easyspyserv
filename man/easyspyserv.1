@@ -16,7 +16,7 @@ Keep it on a trusted network.
 .TP
 .BR \-d ", " \-\-device " TYPE"
 Select tone (default), rtl (rtl_sdr), rtl_tcp, hackrf (hackrf_transfer)
-or exec (external program).
+wav (RIFF/RF64 replay), extio (Windows helper) or exec (external program).
 .TP
 .BR \-l ", " \-\-listen " HOST:PORT"
 Bind TCP. Default is 127.0.0.1:5555.
@@ -44,6 +44,20 @@ Expire stopped sessions after inactivity. Default is 2m. Zero disables.
 .B \-\-session\-timeout DURATION
 Limit total session duration, including streaming. Zero disables (default).
 Use a duration such as 30s, 15m or 1h.
+.TP
+.B \-\-file PATH
+Play stereo I/Q from a WAV or RF64 recording with the wav backend.
+Use the file rate and a fixed center from the frequency option, auxi metadata
+or 100 MHz. EOF closes the playback session.
+.TP
+.B \-\-loop
+Repeat the recording continuously.
+.TP
+.B \-\-dll PATH
+Trusted Windows ExtIO receiver DLL for the extio backend.
+.TP
+.B \-\-extio\-host PATH
+Trusted helper executable matching the DLL architecture.
 .TP
 .B \-\-signed
 Interpret exec samples as signed bytes.

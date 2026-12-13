@@ -9,11 +9,16 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"time"
 )
 
 type Config struct {
+	rec                         recording
+	path                        string
+	loop                        bool
+	host                        string
 	IdleTimeout, SessionTimeout time.Duration
 	shared                      *hub
 	Device                      string
@@ -23,8 +28,43 @@ type Config struct {
 	Rate, Frequency             uint32
 }
 
+// ExtIO configures a trusted, architecture-matched Windows helper and DLL.
+func (c *Config) ExtIO(dll, host string) error {
+	if dll == "" || host == "" {
+		return fmt.Errorf("extio requires --dll and --extio-host")
+	}
+	path, e := filepath.Abs(dll)
+	if e != nil {
+		return e
+	}
+	info, e := os.Stat(path)
+	if e != nil {
+		return e
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("not a DLL file: %s", path)
+	}
+	binary, e := exec.LookPath(host)
+	if e != nil {
+		return e
+	}
+	c.Device = "extio"
+	c.host = binary
+	c.path = path
+	c.rec.samples = samples{4, true}
+	return nil
+}
+
 func (c Config) Limits() (uint32, uint32, error) {
 	switch c.Device {
+	case "wav":
+		if c.rec.rate != 0 {
+			return 0, ^uint32(0), nil
+		}
+	case "extio":
+		if c.path != "" && c.Rate > 0 && c.Rate <= 100000000 {
+			return 0, 2147483647, nil
+		}
 	case "exec":
 		if len(c.Args) > 0 && c.Rate > 0 && c.Rate <= 100000000 {
 			return 0, ^uint32(0), nil
@@ -47,6 +87,9 @@ func (c Config) Limits() (uint32, uint32, error) {
 func (c Config) capture(ctx context.Context, out chan<- []byte) error {
 	if c.shared != nil {
 		return c.shared.subscribe(ctx, out)
+	}
+	if c.Device == "wav" {
+		return c.play(ctx, out)
 	}
 	var src io.Reader
 	if c.Device == "rtl_tcp" {
@@ -74,6 +117,16 @@ func (c Config) capture(ctx context.Context, out chan<- []byte) error {
 			args := append([]string{}, c.Args[1:]...)
 			cmd = exec.CommandContext(ctx, c.Args[0], append(args, f, r)...)
 		}
+		if c.Device == "extio" {
+			cmd = exec.CommandContext(ctx, c.host, c.path, f, r)
+			input, e := cmd.StdinPipe()
+			if e != nil {
+				return e
+			}
+			defer input.Close()
+			cmd.Cancel = input.Close
+			cmd.WaitDelay = 2 * time.Second
+		}
 		cmd.Stderr = os.Stderr
 		pipe, e := cmd.StdoutPipe()
 		if e != nil {
@@ -82,7 +135,17 @@ func (c Config) capture(ctx context.Context, out chan<- []byte) error {
 		if e = cmd.Start(); e != nil {
 			return e
 		}
-		defer func() { pipe.Close(); cmd.Process.Kill(); cmd.Wait() }()
+		defer func() {
+			pipe.Close()
+			if c.Device == "extio" {
+				cmd.Cancel()
+				timer := time.AfterFunc(2*time.Second, func() { cmd.Process.Kill() })
+				defer timer.Stop()
+			} else {
+				cmd.Process.Kill()
+			}
+			cmd.Wait()
+		}()
 		src = pipe
 	}
 	const samples = 4096
@@ -90,7 +153,7 @@ func (c Config) capture(ctx context.Context, out chan<- []byte) error {
 		return tone(ctx, out, c.Rate)
 	}
 	for {
-		b := make([]byte, 2*samples)
+		b := make([]byte, 2*samples*c.rec.bytes())
 		if _, e := io.ReadFull(src, b); e != nil {
 			return e
 		}

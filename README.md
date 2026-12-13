@@ -39,6 +39,39 @@ Select IQ, U8 FFT or both. Spectrum output is capped at 20 frames/s. DINT4 and
 audio are unavailable. Excess connections and slow subscribers are disconnected.
 Choose a conservative client limit for the host CPU and network capacity.
 
+## IQ recordings
+
+```sh
+./easyspyserv -d wav --file capture.wav -f 7100000
+./easyspyserv -d wav --file capture.rf64 -f 100000000 --loop
+```
+
+The wav backend recognizes RIFF and RF64 by content, including WAVE_FORMAT_EXTENSIBLE.
+Use stereo files with I on the left and Q on the right. Supported formats are
+unsigned PCM8, signed PCM16/24/32 and IEEE float32/64. Playback follows the
+file rate. An explicit rate must match. The center comes from `-f`, a preceding
+SDR `auxi` center field, or the 100 MHz default, in that order. Use a known
+center for files without metadata. Select I16, I24 or F32 in the client to
+retain more than eight bits.
+
+Playback starts when streaming begins. Listeners share one fixed-center playback
+position and can digitally tune inside the recording. EOF ends their sessions
+unless looping. The next first listener starts at the beginning. Only the first
+data chunk is played. Compressed audio, mono and live-growing files are unsupported.
+
+## Windows ExtIO
+
+Build `easyspyserv.exe` with Go and the optional helpers with `make extio`
+using both MinGW-w64 toolchains. Match the helper to the **DLL** architecture.
+A 64-bit server can use the 32-bit helper. For example, in PowerShell:
+
+```powershell
+.\easyspyserv.exe -d extio --dll 'C:\SDR\ExtIO_radio.dll' --extio-host '.\bin\easyspyserv-extio32.exe' -f 100000000 -r 2400000
+```
+
+Use trusted DLLs and helpers only. They execute with your user permissions.
+The callback interface is experimental. See [ExtIO setup and limitations](extio/README.md).
+
 ## Alternative sources
 
 Run one command at a time. Set a rate supported by your receiver.

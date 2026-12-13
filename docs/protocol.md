@@ -21,7 +21,8 @@ The public message body limit is 1 MiB. Our largest block is 32768 bytes.
    Words describe model family, serial, maximum rate and bandwidth, decimation and
    gain stage counts, highest gain index, lower and upper tuning limits, resolution,
    minimum IQ decimation and forced format. Device IDs 1/2/3 represent Airspy One,
-   Airspy HF and RTL-SDR. We use a synthetic RTL-like 8-bit profile for every input.
+   Airspy HF and RTL-SDR. We use a synthetic RTL-like device ID. Resolution
+   reports input container width (32 for the ExtIO float transport), not measured ADC precision.
    Rate and bandwidth are equal and serial, gain stage count and forced format are zero. Six decimation stages are advertised.
 3. Client sync (type 1, 36 bytes) reports control permission, gain, hardware center,
    IQ and FFT centers, then lower/upper limits for IQ followed by FFT.
@@ -74,7 +75,7 @@ per-client decimation. A shared receiver needs control arbitration when listener
 join or leave, with client passbands constrained to the captured spectrum.
 Shared mode keeps the hardware fixed even when only one listener remains.
 The IQ and spectrum mixers accept offsets up to half the difference between
-input and output rates. Single mode retains hardware control unless --read-only is set.
+input and output rates. Single mode retains hardware control except for recordings and --read-only.
 Stopped sessions expire after two minutes of inactivity by default.
 Active hardware retunes and starts share a per-session restart budget. Dynamic controller handoff is pending.
 

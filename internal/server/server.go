@@ -97,6 +97,8 @@ func (c Config) Serve(conn net.Conn) error {
 	}
 	var iq channel
 	display := spectrum{width: 1024, span: 100}
+	iq.input = c.rec.samples
+	display.input = c.rec.samples
 	bounds := func(ch *channel) (uint32, uint32) {
 		if c.shared == nil {
 			return lo, hi
@@ -114,7 +116,7 @@ func (c Config) Serve(conn net.Conn) error {
 		f := int64(c.Frequency)
 		return send(1, 0, words(control, 0, c.Frequency, uint32(f+iq.offset), uint32(f+display.channel.offset), a, b, d, g))
 	}
-	if e = send(0, 0, words(3, 0, c.Rate, c.Rate, maxStages, 0, 0, lo, hi, 8, 0, 0)); e != nil {
+	if e = send(0, 0, words(3, 0, c.Rate, c.Rate, maxStages, 0, 0, lo, hi, uint32(8*c.rec.bytes()), 0, 0)); e != nil {
 		return e
 	}
 	if e = syncClient(); e != nil {
@@ -167,6 +169,9 @@ func (c Config) Serve(conn net.Conn) error {
 			cancel()
 			return err
 		case b := <-data:
+			if b == nil {
+				return nil
+			}
 			if mode&4 != 0 {
 				if pixels := display.frame(b, time.Now()); pixels != nil {
 					if e = send(301, 4, pixels); e != nil {
@@ -175,7 +180,11 @@ func (c Config) Serve(conn net.Conn) error {
 				}
 			}
 			if mode&1 != 0 {
-				if e = send(99+format, 1, iq.iq(b, format)); e != nil {
+				payload := iq.iq(b, format)
+				if len(payload) > 0 {
+					e = send(99+format, 1, payload)
+				}
+				if e != nil {
 					return e
 				}
 			}

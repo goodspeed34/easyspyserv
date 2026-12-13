@@ -16,7 +16,11 @@ import (
 
 func main() {
 	addr := flag.String("listen", "127.0.0.1:5555", "TCP listener")
-	device := flag.String("device", "tone", "tone, rtl, rtl_tcp, hackrf or exec")
+	device := flag.String("device", "tone", "tone, rtl, rtl_tcp, hackrf, wav, extio or exec")
+	file := flag.String("file", "", "stereo WAV or RF64 IQ recording")
+	loop := flag.Bool("loop", false, "repeat recording continuously")
+	dll := flag.String("dll", "", "trusted ExtIO DLL")
+	host := flag.String("extio-host", "", "path to matching Windows ExtIO host")
 	rate := flag.Uint64("rate", 2400000, "samples per second")
 	freq := flag.Uint64("freq", 100000000, "center frequency in Hz")
 	address := flag.String("upstream", "127.0.0.1:1234", "rtl_tcp address")
@@ -47,7 +51,7 @@ func main() {
 		return
 	}
 	if *list {
-		fmt.Println("tone\nrtl\nrtl_tcp\nhackrf\nexec")
+		fmt.Println("tone\nrtl\nrtl_tcp\nhackrf\nwav\nextio\nexec")
 		return
 	}
 	if *idle < 0 || *lifetime < 0 {
@@ -63,6 +67,38 @@ func main() {
 		os.Exit(2)
 	}
 	c := server.Config{IdleTimeout: *idle, SessionTimeout: *lifetime, Device: *device, Address: *address, Signed: *signed, Args: flag.Args(), Rate: uint32(*rate), Frequency: uint32(*freq)}
+	if (*device != "wav" && (*file != "" || *loop)) || (*device != "extio" && (*dll != "" || *host != "")) {
+		fmt.Fprintln(os.Stderr, "--file/--loop require wav and --dll/--extio-host require extio")
+		os.Exit(2)
+	}
+	var err error
+	switch *device {
+	case "wav":
+		explicitCenter, explicitRate := false, false
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "freq", "f":
+				explicitCenter = true
+			case "rate", "r":
+				explicitRate = true
+			}
+		})
+		if *file == "" {
+			err = fmt.Errorf("wav requires --file")
+		} else {
+			err = c.Recording(*file, *loop, explicitCenter)
+		}
+		if err == nil && explicitRate && *rate != uint64(c.Rate) {
+			err = fmt.Errorf("recording rate is %d Hz", c.Rate)
+		}
+		*fixed = true
+	case "extio":
+		err = c.ExtIO(*dll, *host)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	lo, hi, e := c.Limits()
 	if e != nil || *rate > 1<<32-1 || *freq < uint64(lo) || *freq > uint64(hi) {
 		fmt.Fprintln(os.Stderr, "invalid device, rate, frequency or missing exec program")
@@ -72,7 +108,7 @@ func main() {
 	if e != nil {
 		log.Fatal(e)
 	}
-	log.Print("listening on ", l.Addr())
+	log.Printf("%s %d Hz at %d samples/s, listening on %s", c.Device, c.Frequency, c.Rate, l.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(ctx, func() { l.Close() })

@@ -45,6 +45,7 @@ func (f *halfBand) down(x []complex128) []complex128 {
 }
 
 type channel struct {
+	input     samples
 	offset    int64
 	step, osc complex128
 	depth     uint32
@@ -53,12 +54,13 @@ type channel struct {
 }
 
 func (c *channel) filter(b []byte) []complex128 {
-	if cap(c.scratch) < len(b)/2 {
-		c.scratch = make([]complex128, len(b)/2)
+	stride := 2 * c.input.bytes()
+	if cap(c.scratch) < len(b)/stride {
+		c.scratch = make([]complex128, len(b)/stride)
 	}
-	x := c.scratch[:len(b)/2]
+	x := c.scratch[:len(b)/stride]
 	for i := range x {
-		x[i] = complex((float64(b[2*i])-128)/128, (float64(b[2*i+1])-128)/128)
+		x[i] = complex(c.input.value(b[stride*i:]), c.input.value(b[stride*i+stride/2:]))
 	}
 	if c.offset != 0 {
 		for i := range x {
@@ -68,12 +70,12 @@ func (c *channel) filter(b []byte) []complex128 {
 		c.osc /= complex(cmplx.Abs(c.osc), 0)
 	}
 	for i := uint32(0); i < c.depth; i++ {
-		x = c.filters[i].down(x)
+		x = c.filters[i].down(x[:len(x)&^1])
 	}
 	return x
 }
 func (c *channel) iq(b []byte, format uint32) []byte {
-	if c.depth == 0 {
+	if c.depth == 0 && c.input.bytes() == 1 {
 		return encode(b, format)
 	}
 	x := c.filter(b)
@@ -168,5 +170,5 @@ func (s *spectrum) frame(b []byte, now time.Time) []byte {
 func (c *channel) tune(offset int64, rate uint32) {
 	limit := (int64(rate) - (int64(rate) >> c.depth)) / 2
 	offset = max(-limit, min(limit, offset))
-	*c = channel{depth: c.depth, offset: offset, osc: 1, step: cmplx.Rect(1, -2*math.Pi*float64(offset)/float64(rate))}
+	*c = channel{input: c.input, depth: c.depth, offset: offset, osc: 1, step: cmplx.Rect(1, -2*math.Pi*float64(offset)/float64(rate))}
 }

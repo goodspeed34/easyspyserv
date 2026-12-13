@@ -14,4 +14,10 @@ install: all
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/easyspyserv $(DESTDIR)$(MANDIR)/man1/easyspyserv.1 $(DESTDIR)$(MANDIR)/man7/easyspyserv-driver.7
 clean:
-	rm -f bin/easyspyserv
+	rm -f bin/easyspyserv bin/easyspyserv-extio32.exe bin/easyspyserv-extio64.exe
+
+.PHONY: extio
+extio:
+	mkdir -p bin
+	i686-w64-mingw32-gcc -std=c11 -Wall -Wextra -Werror -O2 -municode -o bin/easyspyserv-extio32.exe extio/host.c
+	x86_64-w64-mingw32-gcc -std=c11 -Wall -Wextra -Werror -O2 -municode -o bin/easyspyserv-extio64.exe extio/host.c

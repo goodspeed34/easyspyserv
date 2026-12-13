@@ -38,3 +38,10 @@ claim. Record any unsupported reference features explicitly with trace evidence.
 - [x] Linux synthetic U8 loopback at 20 MS/s delivered 20,001,090 samples per second over 30 seconds with zero sequence gaps, 10,711,040 bytes server RSS at final report and 9.9% server CPU.
 - [ ] Run each maximum advertised rate for one hour. Record drops, RSS, CPU and throughput.
 - [ ] Verify install, upgrade and removal on clean hosts and review exposed network defaults.
+
+## Recording and ExtIO qualification
+- [x] Linux TCP playback checked PCM8/16/24/32, float32/64, RF64, extensible PCM, auxi, looping, truncation and EOF.
+- [x] Parse a sparse RF64 with 4 GiB + 4096 bytes of IQ. Fuzz parser for ten seconds (929,202 executions).
+- [x] Cross-compile Windows x86 and x64 helpers and mock DLLs. Verify Go transport with a stand-in process on Linux.
+- [ ] Run the mock DLL end to end on Windows for each bitness. Test actual receivers and driver versions, rate selection, retuning and shutdown.
+- [ ] Check independent real-world recorder files and sustained large-file playback.

@@ -79,6 +79,9 @@ func (h *hub) run(ctx context.Context, c Config) {
 			for l := range clients {
 				select {
 				case l.blocks <- b:
+					if b == nil {
+						delete(clients, l)
+					}
 				default:
 					l.ended <- fmt.Errorf("slow subscriber")
 					delete(clients, l)

@@ -9,7 +9,7 @@ goroutine sends bounded commands to the session loop. That loop is the sole
 writer and owns sequence numbers, configuration and capture lifetime.
 Handshake reads and message writes have five-second deadlines.
 
-internal/server/source.go runs one capture per enabled stream. A 32-block queue bounds each session. A block holds 4096 unsigned interleaved IQ pairs.
+internal/server/source.go runs one capture per enabled stream. A 32-block queue bounds each session. A block holds up to 4096 interleaved IQ pairs in the configured sample format.
 Cancellation and joining precede a hardware retune. Source errors end the session.
 Drivers use a process pipe, a TCP connection or the in-process oscillator.
 See [driver contract](man/easyspyserv-driver.7) and examples/ for extensions.
@@ -20,7 +20,7 @@ The release matrix in docs/release.md tracks integration gaps.
 
 ## Shared capture and DSP
 
-In read-only mode or above one client, shared.go owns one fixed-center capture with a four-block
+For recordings, read-only mode or multiple clients, shared.go owns one fixed-center capture with a four-block
 input queue. It starts on first subscription and stops after the last departure.
 A single goroutine serializes joins, departures and immutable block distribution.
 Full subscriber queues cause disconnection. Slots count TCP sessions even when
@@ -44,3 +44,19 @@ idle deadline. The optional lifetime timer closes the connection regardless of
 stream state. A per-session token bucket charges capture starts and active
 hardware retunes. It allows a burst of ten, refilling five tokens per second.
 This limit does not persist across reconnects.
+
+## Recordings and ExtIO
+
+wave.go inspects RIFF or RF64 using random reads and 64-bit chunk sizes.
+The capture worker rechecks metadata, streams only the data section and
+paces it by frame count. A nil block orders end of playback after queued
+samples. The shared hub detaches subscribers at that marker. A final
+partial decimation group is dropped. The DSP reads native integer or
+floating-point components into complex128 before filtering and encoding.
+NaN and infinities become zero. Floating-point inputs clip to ±1.
+
+extio/host.c isolates Windows DLL loading from Go. The operator specifies
+the trusted DLL and helper. The helper outputs interleaved float32 pairs
+to a pipe and monitors stdin for shutdown. The Go process closes stdin
+on cancellation and allows two seconds for cleanup before forced termination.
+The server restarts the helper for single-controller hardware retunes.

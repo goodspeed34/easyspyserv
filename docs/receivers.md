@@ -13,6 +13,8 @@ architecture, rate, gain, center and client build. Never infer support from a si
 | Airspy R0/R2/Mini | Soapy via exec | Probe available discrete rates and serial selection for each board |
 | Airspy HF+ and Discovery | Soapy via exec | Separate HF module, band gaps, native rates and gain modes |
 | SDRplay RSP, LimeSDR, bladeRF, PlutoSDR, USRP | Candidate Soapy or custom exec | Vendor runtime, firmware and FPGA pairing, channel mapping and scaling |
+| Windows ExtIO DLLs | Matching x86 or x64 helper | Check callback type, reported rate, frequency, DLL dependencies, stop and reopen |
+| RIFF WAV and RF64 recordings | wav | Stereo PCM and IEEE float, explicit center or auxi, paced one-shot and loop |
 | Other USB, network, FPGA or file receivers | Custom exec | Validate tuning and pacing inside the program |
 
 The [rtl_tcp implementation](https://github.com/steve-m/librtlsdr/blob/master/src/rtl_tcp.c)

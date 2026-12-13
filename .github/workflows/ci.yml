@@ -26,3 +26,11 @@ jobs:
           make
           python3 tests/smoke.py bin/easyspyserv
           python3 tests/qualify.py bin/easyspyserv
+          python3 tests/playback.py bin/easyspyserv
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          go build -o easyspyserv.exe ./cmd/easyspyserv
+          gcc -std=c11 -Wall -Wextra -Werror -O2 -municode -o host.exe extio/host.c
+          gcc -shared -o mock.dll tests/extio_mock.c
+          python tests/playback.py ./easyspyserv.exe ./host.exe ./mock.dll
