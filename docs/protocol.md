@@ -83,6 +83,7 @@ implementation compatibility is assumed. All fields are little-endian words.
 | 0x45530004 | Carrier offset Hz | Signed two’s complement relative to receiver center | 0 |
 | 0x45530005 | Passband width Hz | 100–6000 | 2700 |
 
+Each connection starts with the defaults above. AF controls are TCP-only.
 Send SET commands before enabling. For example, set mask 6 for AF plus FFT,
 select sideband 2 and width 2400, then set enabled to 1. GET reads the
 current values. Status updates do not consume AF sequence numbers. AF-only

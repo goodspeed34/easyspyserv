@@ -67,6 +67,7 @@ The stream mask gates IQ, AF and FFT independently. Status remains available
 even with mask zero, which releases capture. All data paths consume the same
 immutable input block. A single writer maintains separate sequence counters.
 
+Each session initializes its own AF defaults. Only TCP commands change them.
 audio.go mixes the selected sideband midpoint to DC, applies up to twelve
 half-band stages and resamples with 257-tap Blackman-windowed sinc filters.
 The 65 fractional-delay coefficient sets cover one sample interval. An integer

@@ -23,6 +23,7 @@ claim. Record any unsupported reference features explicitly with trace evidence.
 - [x] Linux loopback combined mode returned the expected +10 kHz peak at bin 544 of 1024 and quarter-rate IQ.
 - [ ] Implement hardware and digital gain. Sweep alias rejection and passband across rates.
 - [ ] Verify U8 and DINT4 FFT, width and dB controls, combined mode and low-bandwidth operation.
+- [x] Verify AF controls are absent from server help and rejected on the server CLI.
 - [x] Linux TCP exercised all eight masks, per-stream sequences, GET replies, U8/I16/I24/F32 mono AF and a live bandwidth change.
 - [x] Recover 1 kHz USB and LSB audio at 44.1 kHz. Check wanted, opposite-side and out-of-band tones at 100, 1800, 2700 and 6000 Hz widths using synthetic 96 kS/s IQ.
 - [ ] Verify private AF and GET conventions with an independently developed client. Compare any available reference behavior.

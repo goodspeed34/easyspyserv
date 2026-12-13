@@ -15,7 +15,6 @@ import (
 )
 
 type Config struct {
-	audio                       audioConfig
 	rec                         recording
 	path                        string
 	loop                        bool

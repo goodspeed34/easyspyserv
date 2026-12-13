@@ -57,9 +57,7 @@ python3 examples/ssb.py --sideband lsb --offset 11000 --bandwidth 2400 lsb.wav
 
 The example writes ten seconds per file unless you set `--seconds` or the
 source ends earlier. For a receiver tuned to the suppressed carrier, use
-`--offset 0`. The example sets its own per-client parameters. To set defaults
-for clients that request AF without sending controls, start the server with
-`--af-sideband lsb --af-bandwidth 2400 --af-rate 12000 --af-offset 0`.
+`--offset 0`. Each client configures audio independently over TCP.
 The server uses [EasySpyServ-specific AF controls](docs/protocol.md#single-sideband-audio).
 Existing clients need to implement them for interactive audio selection.
 

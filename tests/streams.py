@@ -12,14 +12,14 @@ exe = sys.argv[1]
 AF = 0x45530001
 
 
-def start(*args):
-    p = subprocess.Popen([exe, "-l", "127.0.0.1:0", "-r", "96000", *args],
+def start():
+    p = subprocess.Popen([exe, "-l", "127.0.0.1:0", "-r", "96000"],
                          stderr=subprocess.PIPE)
     return p, int(p.stderr.readline().split(b":")[-1])
 
 
 def verify(mask, fmt):
-    p, port = start("--af-sideband", "lsb", "--af-offset", "11000", "--af-bandwidth", "2100")
+    p, port = start()
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=4) as sock, sock.makefile("rb") as f:
             counters = {}
@@ -41,6 +41,9 @@ def verify(mask, fmt):
             assert frame()[:2] == (0, 1)
             put(0, mask)
             put(AF, fmt)
+            put(AF+2, 2)
+            put(AF+3, 11000)
+            put(AF+4, 2100)
             for key, value in [(0, mask), (AF, fmt), (AF+1, 48000), (AF+2, 2),
                                (AF+3, 11000), (AF+4, 2100)]:
                 sock.sendall(struct.pack("<3I", 1, 4, key))
@@ -91,7 +94,8 @@ for mode in range(8):
     verify(mode, 2)
 for width in (1, 3, 4):
     verify(2, width)
-for invalid in ("--af-sideband=am", "--af-bandwidth=0", "--af-rate=500", "--af-offset=99999999"):
+assert b"-af-" not in subprocess.check_output([exe, "--help"])
+for invalid in ("--af-sideband=usb", "--af-bandwidth=2700", "--af-rate=48000", "--af-offset=0"):
     assert subprocess.run([exe, invalid], capture_output=True, timeout=2).returncode == 2
 
 with tempfile.TemporaryDirectory() as tmp:

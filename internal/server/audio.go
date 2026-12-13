@@ -30,29 +30,6 @@ func defaultAudio() audioConfig {
 	return audioConfig{format: 2, rate: 48000, sideband: usb, width: 2700}
 }
 
-// AudioDefaults sets the initial per-listener AF parameters.
-func (c *Config) AudioDefaults(side string, width, rate, offset int64) error {
-	a := defaultAudio()
-	switch side {
-	case "usb":
-	case "lsb":
-		a.sideband = lsb
-	default:
-		return fmt.Errorf("expected --af-sideband usb or lsb")
-	}
-	if width < 100 || width > 6000 || rate < 8000 || rate > 48000 || offset < math.MinInt32 || offset > math.MaxInt32 {
-		return fmt.Errorf("invalid AF bandwidth, rate or offset")
-	}
-	a.width = uint32(width)
-	a.rate = uint32(rate)
-	a.offset = int32(offset)
-	if err := a.validate(c.Rate); err != nil {
-		return err
-	}
-	c.audio = a
-	return nil
-}
-
 func (a audioConfig) validate(input uint32) error {
 	if input < 8000 || a.rate < 8000 || a.rate > 48000 || a.format < 1 || a.format > 4 || a.sideband != usb && a.sideband != lsb {
 		return fmt.Errorf("invalid SSB configuration")

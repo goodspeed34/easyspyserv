@@ -153,10 +153,7 @@ func (c Config) Serve(conn net.Conn) error {
 	defer stop()
 	mode := uint32(1)
 	enabled := false
-	af := c.audio
-	if af.format == 0 {
-		af = defaultAudio()
-	}
+	af := defaultAudio()
 	var audio *audioDSP
 	emitAudio := func(b []byte) error { return send(199+af.format, 2, b) }
 
