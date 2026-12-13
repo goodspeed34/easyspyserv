@@ -60,3 +60,13 @@ Use `make install PREFIX="$HOME/.local"` with GNU install, then
 
 [Architecture](ARCHITECTURE.md) · [Protocol survey](docs/protocol.md) ·
 [Release gates](docs/release.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
+
+### Synthetic delivery qualification
+
+Run `python3 tests/qualify.py bin/easyspyserv` after make. The Python decoder
+checks the amplitude and phase of 4096 complex samples in each wire format.
+Add `--rate 20000000 --seconds 3600` to exercise sustained unsigned 8-bit IQ.
+This transfers about 144 GB over loopback in an hour, without saving samples.
+The test reports cumulative throughput and sequence continuity every ten
+seconds, plus server CPU and RSS on Linux. A sequence gap or delivery below
+98% of the requested rate fails the run. This tests the synthetic source only.

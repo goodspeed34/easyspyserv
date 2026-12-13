@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"math"
 	"math/cmplx"
 	"testing"
@@ -73,4 +74,34 @@ func FuzzRead(f *testing.F) {
 			t.Fatal("invalid frame accepted")
 		}
 	})
+}
+
+func TestToneContinuity(t *testing.T) {
+	for _, rate := range []uint32{2400000, 20000000, 1234567} {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		q := make(chan []byte)
+		done := make(chan error, 1)
+		go func() { done <- tone(ctx, q, rate) }()
+		for block := 0; block < 5; block++ {
+			select {
+			case b := <-q:
+				for j := 0; j < 4096; j++ {
+					phase := (block*4096 + j) * 10000 % int(rate)
+					z := cmplx.Rect(90, 2*math.Pi*float64(phase)/float64(rate))
+					if b[2*j] != byte(128+real(z)) || b[2*j+1] != byte(128+imag(z)) {
+						t.Errorf("rate %d block %d sample %d", rate, block, j)
+						break
+					}
+				}
+			case <-ctx.Done():
+				t.Error("tone timed out")
+			}
+		}
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("tone failed to stop")
+		}
+	}
 }

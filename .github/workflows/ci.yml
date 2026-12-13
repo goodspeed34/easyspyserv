@@ -25,3 +25,4 @@ jobs:
           go test -race ./...
           make
           python3 tests/smoke.py bin/easyspyserv
+          python3 tests/qualify.py bin/easyspyserv

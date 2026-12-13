@@ -31,3 +31,10 @@ filters. Each session has separate IQ and spectrum phase and filter histories.
 The FFT uses a periodic Hann window, radix-2 transform, centered bin order
 and peak reduction to the requested width. A monotonic deadline caps refresh.
 The TCP smoke suite checks both streams and independent tuning of two clients.
+
+The 10 kHz oscillator advances an integer phase modulo the configured rate.
+For periods through 65536 samples it serves immutable slices of a repeated
+waveform. Longer periods are generated per block. Absolute deadlines with
+fractional nanosecond carry compensate for late timer wakeups. A stall over
+100 ms resets the deadline to limit bursts. tests/qualify.py independently
+decodes each wire representation and measures end-to-end synthetic delivery.

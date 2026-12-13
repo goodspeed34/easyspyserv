@@ -17,7 +17,8 @@ claim. Record any unsupported reference features explicitly with trace evidence.
 ## Interoperability
 - [ ] Record reference server/client versions and sanitized wire fixtures for SDR# and SDR++.
 - [ ] Compare hello, status fields, version mismatch, ping, sequencing, start/stop, retune and reconnect.
-- [ ] Verify every IQ encoding with independent decoding, tone polarity, level and gain flags.
+- [x] Independent Python decoder checked 4096 tone samples per U8, I16, I24 and F32 format, including level and polarity.
+- [ ] Compare gain flags and scaling with independent clients.
 - [x] Test decimation stages 1–6 and signed, unsigned and float output. Single-stage synthetic tones at 0.30 and 0.40 times input rate measured −78.40 and −97.94 dB.
 - [x] Linux loopback combined mode returned the expected +10 kHz peak at bin 544 of 1024 and quarter-rate IQ.
 - [ ] Implement hardware and digital gain. Sweep alias rejection and passband across rates.
@@ -33,5 +34,6 @@ claim. Record any unsupported reference features explicitly with trace evidence.
 - [x] Fuzz bounded frame reader for 15 seconds, 1,316,366 executions without failure.
 - [ ] Fuzz session command sequences and invalid settings. Bound idle sessions and retune churn.
 - [ ] Test slow readers, cancellation, SIGTERM and child cleanup under load.
+- [x] Linux synthetic U8 loopback at 20 MS/s delivered 20,001,090 samples per second over 30 seconds with zero sequence gaps, 10,711,040 bytes server RSS at final report and 9.9% server CPU.
 - [ ] Run each maximum advertised rate for one hour. Record drops, RSS, CPU and throughput.
 - [ ] Verify install, upgrade and removal on clean hosts and review exposed network defaults.

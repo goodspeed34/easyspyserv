@@ -85,29 +85,8 @@ func (c Config) capture(ctx context.Context, out chan<- []byte) error {
 		src = pipe
 	}
 	const samples = 4096
-	var phase float64
 	if src == nil {
-		ticker := time.NewTicker(time.Second * samples / time.Duration(c.Rate))
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-ticker.C:
-			}
-			b := make([]byte, 2*samples)
-			for i := 0; i < len(b); i += 2 {
-				s, co := math.Sincos(phase)
-				phase = math.Mod(phase+2*math.Pi*10000/float64(c.Rate), 2*math.Pi)
-				b[i] = byte(128 + 90*co)
-				b[i+1] = byte(128 + 90*s)
-			}
-			select {
-			case out <- b:
-			case <-ctx.Done():
-				return nil
-			}
-		}
+		return tone(ctx, out, c.Rate)
 	}
 	for {
 		b := make([]byte, 2*samples)
@@ -152,4 +131,68 @@ func (c Config) startCapture(parent context.Context, capacity int) (chan []byte,
 	result := make(chan error, 1)
 	go func() { result <- c.capture(ctx, q) }()
 	return q, result, cancel
+}
+
+// tone schedules absolute block deadlines. A late wakeup can deliver multiple
+// blocks without losing samples. Rebase after a long downstream stall.
+func tone(ctx context.Context, out chan<- []byte, rate uint32) error {
+	const size = 4096
+	a, b := rate, uint32(10000)
+	for b != 0 {
+		a, b = b, a%b
+	}
+	period := int(rate / a)
+	var table []byte
+	var phase uint32
+	fill := func(buf []byte) {
+		for i := 0; i < len(buf); i += 2 {
+			sn, cs := math.Sincos(2 * math.Pi * float64(phase) / float64(rate))
+			buf[i], buf[i+1] = byte(128+90*cs), byte(128+90*sn)
+			phase = (phase + 10000) % rate
+		}
+	}
+	// Reuse immutable, overlapping blocks for short, repeating waveforms.
+	if period <= 65536 {
+		table = make([]byte, 2*(period+size))
+		fill(table)
+	}
+	pos := 0
+	next := time.Now()
+	step := time.Second * size / time.Duration(rate)
+	remainder := time.Second * size % time.Duration(rate)
+	var fraction time.Duration
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	defer timer.Stop()
+	for {
+		next = next.Add(step)
+		fraction += remainder
+		if fraction >= time.Duration(rate) {
+			next = next.Add(1)
+			fraction -= time.Duration(rate)
+		}
+		if delay := time.Until(next); delay > 0 {
+			timer.Reset(delay)
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-timer.C:
+			}
+		} else if delay < -100*time.Millisecond {
+			next = time.Now()
+		}
+		var buf []byte
+		if table != nil {
+			buf = table[2*pos : 2*(pos+size)]
+			pos = (pos + size) % period
+		} else {
+			buf = make([]byte, 2*size)
+			fill(buf)
+		}
+		select {
+		case out <- buf:
+		case <-ctx.Done():
+			return nil
+		}
+	}
 }
