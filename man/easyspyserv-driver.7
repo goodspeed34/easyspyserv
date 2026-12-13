@@ -13,7 +13,9 @@ With the signed option use two's complement.
 Send diagnostics to stderr. The server reads 4096 complex samples at a time.
 Pace the stream at the requested rate. End of file ends the session.
 .PP
-Each stream start or frequency change opens a fresh process.
+In single mode a stream start or hardware retune opens a fresh process.
+Shared mode runs one process while any clients stream. Digital tuning
+does not restart it.
 The server can forcibly terminate it at any time. Avoid child processes
 and persistent device state. The executable runs with the server's privileges.
 .SH SEE ALSO

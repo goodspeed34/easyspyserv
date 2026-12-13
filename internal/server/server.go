@@ -76,7 +76,7 @@ func (c Config) Serve(conn net.Conn) error {
 		return fmt.Errorf("expected v2 hello")
 	}
 	conn.SetReadDeadline(time.Time{})
-	var seq [2]uint32
+	var seq [5]uint32
 	send := func(kind, stream uint32, b []byte) error {
 		conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		h := words(version, kind, stream, seq[stream], uint32(len(b)))
@@ -84,8 +84,26 @@ func (c Config) Serve(conn net.Conn) error {
 		_, err := conn.Write(append(h, b...))
 		return err
 	}
-	syncClient := func() error { f := c.Frequency; return send(1, 0, words(1, 0, f, f, f, lo, hi, lo, hi)) }
-	if e = send(0, 0, words(3, 0, c.Rate, c.Rate, 0, 0, 0, lo, hi, 8, 0, 0)); e != nil {
+	var iq channel
+	display := spectrum{width: 1024, span: 100}
+	bounds := func(ch *channel) (uint32, uint32) {
+		if c.shared == nil {
+			return lo, hi
+		}
+		half := (int64(c.Rate) - (int64(c.Rate) >> ch.depth)) / 2
+		return uint32(max(int64(lo), int64(c.Frequency)-half)), uint32(min(int64(hi), int64(c.Frequency)+half))
+	}
+	syncClient := func() error {
+		control := uint32(1)
+		if c.shared != nil {
+			control = 0
+		}
+		a, b := bounds(&iq)
+		d, g := bounds(&display.channel)
+		f := int64(c.Frequency)
+		return send(1, 0, words(control, 0, c.Frequency, uint32(f+iq.offset), uint32(f+display.channel.offset), a, b, d, g))
+	}
+	if e = send(0, 0, words(3, 0, c.Rate, c.Rate, maxStages, 0, 0, lo, hi, 8, 0, 0)); e != nil {
 		return e
 	}
 	if e = syncClient(); e != nil {
@@ -120,12 +138,14 @@ func (c Config) Serve(conn net.Conn) error {
 		}
 	}
 	defer stop()
+	mode := uint32(1)
+
 	start := func() {
-		ctx, cf := context.WithCancel(context.Background())
-		cancel = cf
-		data = make(chan []byte, 4)
-		result = make(chan error, 1)
-		go func(cfg Config, q chan []byte, end chan error) { end <- cfg.capture(ctx, q) }(c, data, result)
+		iq.tune(iq.offset, c.Rate)
+		display.tune(display.channel.offset, c.Rate)
+		display.pending = nil
+		display.next = time.Time{}
+		data, result, cancel = c.startCapture(context.Background(), 32)
 	}
 	format := uint32(1)
 	for {
@@ -135,8 +155,17 @@ func (c Config) Serve(conn net.Conn) error {
 			cancel()
 			return err
 		case b := <-data:
-			if e = send(99+format, 1, encode(b, format)); e != nil {
-				return e
+			if mode&4 != 0 {
+				if pixels := display.frame(b, time.Now()); pixels != nil {
+					if e = send(301, 4, pixels); e != nil {
+						return e
+					}
+				}
+			}
+			if mode&1 != 0 {
+				if e = send(99+format, 1, iq.iq(b, format)); e != nil {
+					return e
+				}
 			}
 		case cmd, ok := <-commands:
 			if !ok {
@@ -154,9 +183,15 @@ func (c Config) Serve(conn net.Conn) error {
 			key, v := le.Uint32(cmd.body), le.Uint32(cmd.body[4:])
 			switch key {
 			case 0:
-				if v != 1 {
-					return fmt.Errorf("only IQ mode supported")
+				if v != 1 && v != 4 && v != 5 {
+					return fmt.Errorf("unsupported stream mask")
 				}
+				if mode != v {
+					iq.tune(iq.offset, c.Rate)
+					display.tune(display.channel.offset, c.Rate)
+					display.pending = nil
+				}
+				mode = v
 			case 1:
 				if v == 0 {
 					stop()
@@ -168,11 +203,18 @@ func (c Config) Serve(conn net.Conn) error {
 					return fmt.Errorf("unsupported IQ format")
 				}
 				format = v
-			case 101:
+			case 101, 201:
 				if v < lo || v > hi {
 					return fmt.Errorf("frequency outside range")
 				}
-				if v != c.Frequency {
+				if c.shared != nil {
+					target := &iq
+					if key == 201 {
+						target = &display.channel
+						display.pending = nil
+					}
+					target.tune(int64(v)-int64(c.Frequency), c.Rate)
+				} else if v != c.Frequency {
 					active := data != nil
 					stop()
 					c.Frequency = v
@@ -183,10 +225,43 @@ func (c Config) Serve(conn net.Conn) error {
 				if e = syncClient(); e != nil {
 					return e
 				}
-			case 102:
-				if v != 0 {
-					return fmt.Errorf("decimation unavailable")
+			case 102, 202:
+				if v > maxStages {
+					return fmt.Errorf("unsupported decimation")
 				}
+				if key == 102 {
+					iq.depth = v
+					iq.tune(iq.offset, c.Rate)
+				} else {
+					display.depth = v
+					display.tune(display.channel.offset, c.Rate)
+					display.pending = nil
+				}
+				if c.shared != nil {
+					if e = syncClient(); e != nil {
+						return e
+					}
+				}
+			case 200:
+				if v != 1 {
+					return fmt.Errorf("only U8 spectrum supported")
+				}
+			case 203:
+				if int32(v) < -100 || int32(v) > 100 {
+					return fmt.Errorf("invalid FFT offset")
+				}
+				display.offset = float64(int32(v))
+			case 204:
+				if v < 10 || v > 150 {
+					return fmt.Errorf("invalid FFT span")
+				}
+				display.span = float64(v)
+			case 205:
+				if v < 100 || v > 32768 {
+					return fmt.Errorf("invalid FFT width")
+				}
+				display.width = int(v)
+				display.pending = nil
 			}
 		}
 	}

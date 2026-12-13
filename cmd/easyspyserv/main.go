@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 )
 
@@ -19,6 +20,7 @@ func main() {
 	freq := flag.Uint64("freq", 100000000, "center frequency in Hz")
 	address := flag.String("upstream", "127.0.0.1:1234", "rtl_tcp address")
 	signed := flag.Bool("signed", false, "exec driver emits signed bytes")
+	clients := flag.Int("max-clients", 1, "connection limit (2-64 fixes the hardware center)")
 	help := flag.Bool("help", false, "show usage")
 	version := flag.Bool("version", false, "print version")
 	list := flag.Bool("list-devices", false, "list compiled source types")
@@ -44,6 +46,10 @@ func main() {
 		fmt.Println("tone\nrtl\nrtl_tcp\nhackrf\nexec")
 		return
 	}
+	if *clients < 1 || *clients > 64 {
+		fmt.Fprintln(os.Stderr, "--max-clients must be 1 through 64")
+		os.Exit(2)
+	}
 	if *device != "exec" && (flag.NArg() != 0 || *signed) {
 		fmt.Fprintln(os.Stderr, "driver arguments and --signed require --device exec")
 		os.Exit(2)
@@ -62,6 +68,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(ctx, func() { l.Close() })
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	if *clients > 1 {
+		c = c.Shared(ctx)
+		defer c.Wait()
+	}
+	slots := make(chan struct{}, *clients)
 	for {
 		conn, e := l.Accept()
 		if e != nil {
@@ -70,10 +83,21 @@ func main() {
 			}
 			log.Fatal(e)
 		}
-		release := context.AfterFunc(ctx, func() { conn.Close() })
-		if e = c.Serve(conn); e != nil {
-			log.Print(e)
+		select {
+		case slots <- struct{}{}:
+		default:
+			conn.Close()
+			continue
 		}
-		release()
+		wg.Add(1)
+		go func(conn net.Conn) {
+			defer wg.Done()
+			defer func() { <-slots }()
+			release := context.AfterFunc(ctx, func() { conn.Close() })
+			defer release()
+			if err := c.Serve(conn); err != nil {
+				log.Print(err)
+			}
+		}(conn)
 	}
 }

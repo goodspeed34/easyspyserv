@@ -7,8 +7,9 @@ easyspyserv \- stream receiver IQ samples to a SpyServer v2 client
 .RB [ \-\-
 .IR program " [args ...]]"
 .SH DESCRIPTION
-Run in the foreground and serve one session at a time.
-Only full-rate IQ is supported.
+Run in the foreground. The default limit is one client.
+Select IQ, unsigned 8-bit spectrum, or both.
+Each stream supports decimation by powers of two through 64.
 The listener has no authentication or encryption.
 Keep it on a trusted network.
 .SH OPTIONS
@@ -28,6 +29,11 @@ Initial center frequency. Default is 100000000.
 .TP
 .BR \-r ", " \-\-rate " RATE"
 Complex samples per second. Default is 2400000.
+.TP
+.B \-\-max\-clients N
+Allow 1 to 64 simultaneous sessions. Values above one fix the receiver center
+and permit digital tuning within its captured bandwidth.
+Slow subscribers and excess connections are disconnected.
 .TP
 .B \-\-signed
 Interpret exec samples as signed bytes.

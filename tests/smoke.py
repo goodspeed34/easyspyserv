@@ -59,3 +59,51 @@ with socket.socket() as listener:
     finally:
         p.terminate()
         p.wait(timeout=5)
+
+# The built-in receiver produces +10 kHz. At 320 kS/s that is 32 bins
+# above center in a 1024-point spectrum. Decimate IQ independently by four.
+p = subprocess.Popen([exe, "-l", "127.0.0.1:0", "-r", "320000"], stderr=subprocess.PIPE)
+try:
+    port = int(p.stderr.readline().split(b":")[-1])
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+        with sock.makefile("rb") as f:
+            sock.sendall(struct.pack("<3I", 0, 4, 0x020006a4))
+            frame(f, 0, 48)
+            frame(f, 1, 36)
+            for key, value in [(0, 5), (102, 2), (200, 1), (205, 1024), (1, 1)]:
+                sock.sendall(struct.pack("<4I", 2, 8, key, value))
+            pixels = frame(f, 301, 1024)
+            assert pixels.index(max(pixels)) == 544
+            frame(f, 100, 2048)
+finally:
+    p.terminate()
+    p.wait(timeout=5)
+
+# Two simultaneous listeners, one tuned to the test tone and one at full rate.
+p = subprocess.Popen([exe, "-l", "127.0.0.1:0", "-r", "320000", "--max-clients=2"],
+                     stderr=subprocess.PIPE)
+try:
+    port = int(p.stderr.readline().split(b":")[-1])
+    addr = ("127.0.0.1", port)
+    with socket.create_connection(addr, timeout=5) as a, socket.create_connection(addr, timeout=5) as b:
+        with a.makefile("rb") as first, b.makefile("rb") as second:
+            for client, reader in [(a, first), (b, second)]:
+                client.sendall(struct.pack("<3I", 0, 4, 0x020006a4))
+                frame(reader, 0, 48)
+                assert frame(reader, 1, 36)[:4] == bytes(4)
+            for key, value in [(102, 2), (101, 100010000)]:
+                a.sendall(struct.pack("<4I", 2, 8, key, value))
+                sync = struct.unpack("<9I", frame(first, 1, 36))
+            assert sync[2:5] == (100000000, 100010000, 100000000)
+            for client in [a, b]:
+                client.sendall(struct.pack("<4I", 2, 8, 1, 1))
+            tuned = frame(first, 100, 2048)
+            assert min(tuned[256::2]) >= 216 and max(tuned[256::2]) <= 220
+            assert min(tuned[257::2]) >= 126 and max(tuned[257::2]) <= 130
+            raw = frame(second, 100, 8192)
+            assert min(raw) == 38 and max(raw) == 218
+            a.shutdown(socket.SHUT_RDWR)
+            frame(second, 100, 8192)
+finally:
+    p.terminate()
+    assert p.wait(timeout=5) == 0

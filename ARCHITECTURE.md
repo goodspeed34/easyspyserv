@@ -1,7 +1,7 @@
 # EasySpyServ architecture
 
 The Go command in cmd/easyspyserv parses options, listens on TCP and serves
-one connection at a time. SIGINT or SIGTERM cancels the listener and session.
+a bounded set of connections (one by default). SIGINT or SIGTERM cancels the listener and session.
 The executable has no external Go dependencies.
 
 internal/server/server.go owns the [wire state](docs/protocol.md). A reader
@@ -9,12 +9,25 @@ goroutine sends bounded commands to the session loop. That loop is the sole
 writer and owns sequence numbers, configuration and capture lifetime.
 Handshake reads and message writes have five-second deadlines.
 
-internal/server/source.go runs one capture per enabled stream. A four-block
-channel bounds buffering. A block holds 4096 unsigned interleaved IQ pairs.
-Cancellation and joining precede a retune. Source errors end the session.
+internal/server/source.go runs one capture per enabled stream. A 32-block queue bounds each session. A block holds 4096 unsigned interleaved IQ pairs.
+Cancellation and joining precede a hardware retune. Source errors end the session.
 Drivers use a process pipe, a TCP connection or the in-process oscillator.
 See [driver contract](man/easyspyserv-driver.7) and examples/ for extensions.
 Only trusted operators choose executables. The network supplies numeric tuning.
 
 Tests live beside Go code. tests/smoke.py checks the compiled CLI over TCP with an external driver and a simulated rtl_tcp upstream.
 The release matrix in docs/release.md tracks integration gaps.
+
+## Shared capture and DSP
+
+Above one client, shared.go owns one fixed-center capture with a four-block
+input queue. It starts on first subscription and stops after the last departure.
+A single goroutine serializes joins, departures and immutable block distribution.
+Full subscriber queues cause disconnection. Slots count TCP sessions even when
+streaming is disabled. Shutdown waits for the capture worker and client handlers.
+
+dsp.go mixes requested offsets to baseband before cascaded 63-tap half-band
+filters. Each session has separate IQ and spectrum phase and filter histories.
+The FFT uses a periodic Hann window, radix-2 transform, centered bin order
+and peak reduction to the requested width. A monotonic deadline caps refresh.
+The TCP smoke suite checks both streams and independent tuning of two clients.

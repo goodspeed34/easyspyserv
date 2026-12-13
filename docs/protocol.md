@@ -22,10 +22,10 @@ The public message body limit is 1 MiB. Our largest block is 32768 bytes.
    gain stage counts, highest gain index, lower and upper tuning limits, resolution,
    minimum IQ decimation and forced format. Device IDs 1/2/3 represent Airspy One,
    Airspy HF and RTL-SDR. We use a synthetic RTL-like 8-bit profile for every input.
-   Rate and bandwidth are equal and serial, stage counts and forced format are zero.
+   Rate and bandwidth are equal and serial, gain stage count and forced format are zero. Six decimation stages are advertised.
 3. Client sync (type 1, 36 bytes) reports control permission, gain, hardware center,
    IQ and FFT centers, then lower/upper limits for IQ followed by FFT.
-   Our single controller gets identical centers and ranges. Sync follows retuning.
+   Single mode reports identical centers. Shared mode clears control, reports separate centers and updates limits after decimation changes.
 4. SET (2) carries two words, setting and value. PING (3) produces PONG (2)
    with echoed bytes here. Status type 3 is labeled read-setting in the header.
    Its request, payload and actual availability need independent traces.
@@ -36,18 +36,18 @@ The public message body limit is 1 MiB. Our largest block is 32768 bytes.
 
 | Setting | Meaning | EasySpyServ behavior |
 |---|---|---|
-| 0 | Stream mask: IQ 1, audio 2, FFT 4, FFT with IQ 5 or audio 6 | Only 1 accepted |
+| 0 | Stream mask: IQ 1, audio 2, FFT 4, FFT with IQ 5 or audio 6 | 1, 4 and 5 accepted |
 | 1 | Stream enabled | 0 stops, 1 starts |
 | 2 | Hardware gain index | Ignored |
 | 100 | IQ encoding | 1 through 4 supported |
-| 101 | IQ center Hz | Retune by reopening the input |
-| 102 | IQ decimation stage | Only zero accepted |
+| 101 | IQ center Hz | Reopen in single mode or digitally tune in shared mode |
+| 102 | IQ decimation stage | 0–6, output rate divided by 2^stage |
 | 103 | Digital gain | Ignored, zero gain flags |
-| 200–202 | Spectrum encoding, center and decimation | Ignored |
-| 203–205 | Spectrum dB offset, range and display width | Ignored |
+| 200–202 | Spectrum encoding, center and decimation | U8 only, tuning as for IQ, stages 0–6 |
+| 203–205 | Spectrum dB offset, range and display width | Signed offset ±100, span 10–150, width 100–32768 |
 
 Unknown settings are ignored. Invalid modes, unsupported formats, out-of-range tuning
-and nonzero decimation close the session. This policy needs client compatibility tests.
+and excessive decimation close the session. This policy needs client compatibility tests.
 
 IQ stream 1 uses messages 100–103. Formats 1–4 correspond to offset binary U8,
 signed I16, packed signed I24 and IEEE F32. Pairs are I then Q. The server subtracts
@@ -55,6 +55,11 @@ signed I16, packed signed I24 and IEEE F32. Pairs are I then Q. The server subtr
 Wider containers cannot recover input precision. SDR++ applies a gain correction
 from message flags and explicitly rejects I24 in the linked client.
 At 2.4 MS/s payload alone costs 38.4, 76.8, 115.2 or 153.6 Mbit/s respectively.
+
+Spectrum frames use stream 4, message 301, one byte per pixel. The experimental
+mapping clips 255 × (1 + (dBFS + offset)/span) to 0–255. A full-scale bin-centered
+tone reaches 255 at zero offset. The default is 1024 pixels over 100 dB.
+Reference server scaling and client compatibility remain unverified.
 
 Audio stream 2 reserves 200–203 in the same format order. FFT stream 4 defines
 300 for DINT4 (format 5) and 301 for U8. The header specifies 100–32768 pixels,
@@ -67,7 +72,10 @@ Airspy describes a full-band IQ path and a bandwidth-saving spectrum plus narrow
 IQ path. The latter needs frequency translation, anti-alias filtering and independent
 per-client decimation. A shared receiver needs control arbitration when listeners
 join or leave, with client passbands constrained to the captured spectrum.
-Our server currently serializes sessions. An idle connected client can block others.
+Shared mode keeps the hardware fixed even when only one listener remains.
+The IQ and spectrum mixers accept offsets up to half the difference between
+input and output rates. Single mode retains hardware control. An idle connected
+client occupies a slot until disconnect. Dynamic controller handoff is pending.
 
 A [distributed configuration example](https://github.com/hoseake/RTL-SDR/blob/main/SDRSharp/SDRSharp/spyserver.config)
 also highlights deployment features: directory listing, station metadata, session

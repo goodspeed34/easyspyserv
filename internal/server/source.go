@@ -14,6 +14,7 @@ import (
 )
 
 type Config struct {
+	shared          *hub
 	Device          string
 	Address         string
 	Args            []string
@@ -43,6 +44,9 @@ func (c Config) Limits() (uint32, uint32, error) {
 	return 0, 0, fmt.Errorf("unsupported device or rate: %v", c)
 }
 func (c Config) capture(ctx context.Context, out chan<- []byte) error {
+	if c.shared != nil {
+		return c.shared.subscribe(ctx, out)
+	}
 	var src io.Reader
 	if c.Device == "rtl_tcp" {
 		d := net.Dialer{Timeout: 5 * time.Second}
@@ -140,4 +144,12 @@ func setupRTL(rw io.ReadWriter, c Config) error {
 		}
 	}
 	return nil
+}
+
+func (c Config) startCapture(parent context.Context, capacity int) (chan []byte, chan error, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(parent)
+	q := make(chan []byte, capacity)
+	result := make(chan error, 1)
+	go func() { result <- c.capture(ctx, q) }()
+	return q, result, cancel
 }
