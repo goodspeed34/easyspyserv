@@ -25,6 +25,10 @@ func main() {
 	freq := flag.Uint64("freq", 100000000, "center frequency in Hz")
 	address := flag.String("upstream", "127.0.0.1:1234", "rtl_tcp address")
 	signed := flag.Bool("signed", false, "exec driver emits signed bytes")
+	side := flag.String("af-sideband", "usb", "SSB audio sideband (usb or lsb)")
+	width := flag.Int64("af-bandwidth", 2700, "audio passband width in Hz above 300 Hz")
+	audioRate := flag.Int64("af-rate", 48000, "mono audio samples per second")
+	offset := flag.Int64("af-offset", 0, "signed carrier offset from receiver center in Hz")
 	idle := flag.Duration("idle-timeout", 2*time.Minute, "command timeout while stopped (0 disables)")
 	lifetime := flag.Duration("session-timeout", 0, "maximum session duration (0 disables)")
 	fixed := flag.Bool("read-only", false, "lock hardware center even for one listener")
@@ -103,6 +107,19 @@ func main() {
 	if e != nil || *rate > 1<<32-1 || *freq < uint64(lo) || *freq > uint64(hi) {
 		fmt.Fprintln(os.Stderr, "invalid device, rate, frequency or missing exec program")
 		os.Exit(2)
+	}
+	var customAudio bool
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "af-sideband", "af-rate", "af-bandwidth", "af-offset":
+			customAudio = true
+		}
+	})
+	if customAudio {
+		if err := c.AudioDefaults(*side, *width, *audioRate, *offset); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	}
 	l, e := net.Listen("tcp", *addr)
 	if e != nil {

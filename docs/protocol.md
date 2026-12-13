@@ -29,7 +29,9 @@ The public message body limit is 1 MiB. Our largest block is 32768 bytes.
    Single mode reports identical centers. Shared mode clears control, reports separate centers and updates limits after decimation changes.
 4. SET (2) carries two words, setting and value. PING (3) produces PONG (2)
    with echoed bytes here. Status type 3 is labeled read-setting in the header.
-   Its request, payload and actual availability need independent traces.
+   EasySpyServ defines GET (command 1) with a four-byte setting ID and
+   replies with status message 3 containing the ID and value as two words.
+   Unknown IDs receive no reply. This request convention needs independent verification.
 5. Enable streaming after configuration. Each stream has its own sequence starting at zero
    here. Confirm sequence resets, rollover, ping payload and error behavior against reference captures.
 
@@ -37,7 +39,7 @@ The public message body limit is 1 MiB. Our largest block is 32768 bytes.
 
 | Setting | Meaning | EasySpyServ behavior |
 |---|---|---|
-| 0 | Stream mask: IQ 1, audio 2, FFT 4, FFT with IQ 5 or audio 6 | 1, 4 and 5 accepted |
+| 0 | Stream mask: IQ 1, audio 2, FFT 4 | All masks 0–7. Zero selects status only. Masks 3 and 7 are extensions |
 | 1 | Stream enabled | 0 stops, 1 starts |
 | 2 | Hardware gain index | Ignored |
 | 100 | IQ encoding | 1 through 4 supported |
@@ -62,10 +64,42 @@ mapping clips 255 × (1 + (dBFS + offset)/span) to 0–255. A full-scale bin-cen
 tone reaches 255 at zero offset. The default is 1024 pixels over 100 dB.
 Reference server scaling and client compatibility remain unverified.
 
-Audio stream 2 reserves 200–203 in the same format order. FFT stream 4 defines
+FFT stream 4 defines
 300 for DINT4 (format 5) and 301 for U8. The header specifies 100–32768 pixels,
 10–150 dB span and maximum offset 100. Validate signed offset semantics,
 bin ordering, DINT4 prediction and reset rules before implementing these paths.
+
+## Single-sideband audio
+
+The public header assigns AF stream 2 and messages 200–203. The following
+controls and mono PCM convention are EasySpyServ extensions. No reference
+implementation compatibility is assumed. All fields are little-endian words.
+
+| ID | Control | Values | Default |
+|---|---|---|---|
+| 0x45530001 | AF encoding | 1 U8, 2 I16, 3 packed I24, 4 F32 | 2 |
+| 0x45530002 | Audio samples per second | 8000–48000 | 48000 |
+| 0x45530003 | Sideband | 1 USB, 2 LSB | 1 |
+| 0x45530004 | Carrier offset Hz | Signed two’s complement relative to receiver center | 0 |
+| 0x45530005 | Passband width Hz | 100–6000 | 2700 |
+
+Send SET commands before enabling. For example, set mask 6 for AF plus FFT,
+select sideband 2 and width 2400, then set enabled to 1. GET reads the
+current values. Status updates do not consume AF sequence numbers. AF-only
+uses mask 2. IQ plus AF uses 3. All three data streams use 7.
+
+For width W and carrier C, USB selects C+300 through C+300+W Hz. LSB selects
+C−300−W through C−300 Hz. The selected band must fit inside the capture.
+Input must be at least 8000 complex samples/s and 300+W must be strictly
+below audio Nyquist. Parameters are validated together on activation and
+after each live AF change. An invalid active combination ends the session.
+Stop streaming before changing several interdependent limits.
+
+Each AF packet carries floor(rate/100) mono samples except a possible shorter
+last packet on file EOF. U8 centers on 128, signed integers use two’s complement,
+and floats are normalized to ±1. Message type is 199 plus the format ID.
+Changing a control resets audio filter history and discards partial packets.
+No unsolicited extension messages are sent to clients using the default IQ mode.
 
 ## Operating behavior beyond framing
 

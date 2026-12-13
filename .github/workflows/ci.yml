@@ -27,6 +27,7 @@ jobs:
           python3 tests/smoke.py bin/easyspyserv
           python3 tests/qualify.py bin/easyspyserv
           python3 tests/playback.py bin/easyspyserv
+          python3 tests/streams.py bin/easyspyserv
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |

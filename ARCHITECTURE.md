@@ -60,3 +60,18 @@ the trusted DLL and helper. The helper outputs interleaved float32 pairs
 to a pipe and monitors stdin for shutdown. The Go process closes stdin
 on cancellation and allows two seconds for cleanup before forced termination.
 The server restarts the helper for single-controller hardware retunes.
+
+## Per-session SSB audio
+
+The stream mask gates IQ, AF and FFT independently. Status remains available
+even with mask zero, which releases capture. All data paths consume the same
+immutable input block. A single writer maintains separate sequence counters.
+
+audio.go mixes the selected sideband midpoint to DC, applies up to twelve
+half-band stages and resamples with 257-tap Blackman-windowed sinc filters.
+The 65 fractional-delay coefficient sets cover one sample interval. An integer
+phase accumulator preserves the output clock across blocks. A second oscillator
+restores positive or negative audio pitch and the real component becomes mono
+PCM. Audio configuration, delay lines and oscillator state belong to one
+session. Changing AF parameters discards pending audio and restarts only the
+AF pipeline. File EOF sends pending audio without padding the FIR tail.

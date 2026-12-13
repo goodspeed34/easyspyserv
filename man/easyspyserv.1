@@ -1,6 +1,6 @@
 .TH EASYSPYSERV 1 "December 13, 2026" "EasySpyServ" "User Commands"
 .SH NAME
-easyspyserv \- stream receiver IQ samples to a SpyServer v2 client
+easyspyserv \- serve IQ, spectrum and single-sideband audio over TCP
 .SH SYNOPSIS
 .B easyspyserv
 .RI [ options ]
@@ -8,8 +8,9 @@ easyspyserv \- stream receiver IQ samples to a SpyServer v2 client
 .IR program " [args ...]]"
 .SH DESCRIPTION
 Run in the foreground. The default limit is one client.
-Select IQ, unsigned 8-bit spectrum, or both.
-Each stream supports decimation by powers of two through 64.
+Select status only or any combination of IQ, audio and unsigned 8-bit spectrum.
+IQ and spectrum support decimation by powers of two through 64.
+Audio controls are EasySpyServ extensions. Clients can override AF defaults.
 The listener has no authentication or encryption.
 Keep it on a trusted network.
 .SH OPTIONS
@@ -29,6 +30,20 @@ Initial center frequency. Default is 100000000.
 .TP
 .BR \-r ", " \-\-rate " RATE"
 Complex samples per second. Default is 2400000.
+.TP
+.B \-\-af\-sideband usb|lsb
+Select upper (default) or lower sideband for mono audio.
+.TP
+.B \-\-af\-bandwidth HZ
+Set width from 100 to 6000 Hz. Default 2700 covers 300 to 3000 Hz.
+The upper audio edge must be below half the output rate.
+.TP
+.B \-\-af\-rate RATE
+Set audio output rate from 8000 to 48000 samples per second. Default 48000.
+.TP
+.B \-\-af\-offset HZ
+Set signed carrier offset from receiver center. Default zero.
+The sideband must fit inside the capture.
 .TP
 .B \-\-max\-clients N
 Allow 1 to 64 simultaneous sessions. Values above one fix the receiver center

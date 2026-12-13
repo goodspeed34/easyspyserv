@@ -152,8 +152,16 @@ func (c Config) Serve(conn net.Conn) error {
 	}
 	defer stop()
 	mode := uint32(1)
+	enabled := false
+	af := c.audio
+	if af.format == 0 {
+		af = defaultAudio()
+	}
+	var audio *audioDSP
+	emitAudio := func(b []byte) error { return send(199+af.format, 2, b) }
 
 	start := func() {
+		audio = nil
 		iq.tune(iq.offset, c.Rate)
 		display.tune(display.channel.offset, c.Rate)
 		display.pending = nil
@@ -162,6 +170,35 @@ func (c Config) Serve(conn net.Conn) error {
 	}
 	var restarts restartBudget
 	format := uint32(1)
+	applyMode := func() error {
+		if !enabled || mode == 0 {
+			stop()
+			refreshIdle(false)
+			return nil
+		}
+		if mode&2 != 0 {
+			if err := af.validate(c.Rate); err != nil {
+				return err
+			}
+		}
+		if data == nil {
+			if !restarts.allow(time.Now()) {
+				return fmt.Errorf("capture restart limit exceeded")
+			}
+			refreshIdle(true)
+			start()
+		}
+		return nil
+	}
+	settings := func() map[uint32]uint32 {
+		active := uint32(0)
+		if enabled {
+			active = 1
+		}
+		return map[uint32]uint32{0: mode, 1: active, 2: 0, 100: format, 101: uint32(int64(c.Frequency) + iq.offset), 102: iq.depth, 103: 0,
+			200: 1, 201: uint32(int64(c.Frequency) + display.channel.offset), 202: display.depth, 203: uint32(int32(display.offset)), 204: uint32(display.span), 205: uint32(display.width),
+			afFormat: af.format, afRate: af.rate, afSideband: af.sideband, afOffset: uint32(af.offset), afBandwidth: af.width}
+	}
 	for {
 		select {
 		case err := <-result:
@@ -170,6 +207,9 @@ func (c Config) Serve(conn net.Conn) error {
 			return err
 		case b := <-data:
 			if b == nil {
+				if audio != nil && len(audio.pending) > 0 {
+					return emitAudio(audio.pending)
+				}
 				return nil
 			}
 			if mode&4 != 0 {
@@ -177,6 +217,14 @@ func (c Config) Serve(conn net.Conn) error {
 					if e = send(301, 4, pixels); e != nil {
 						return e
 					}
+				}
+			}
+			if mode&2 != 0 {
+				if audio == nil {
+					audio = newAudio(af, c.Rate, c.rec.samples)
+				}
+				if e = audio.process(b, emitAudio); e != nil {
+					return e
 				}
 			}
 			if mode&1 != 0 {
@@ -195,6 +243,15 @@ func (c Config) Serve(conn net.Conn) error {
 			if data == nil {
 				refreshIdle(false)
 			}
+			if cmd.id == 1 && len(cmd.body) == 4 {
+				key := le.Uint32(cmd.body)
+				if v, exists := settings()[key]; exists {
+					if e = send(3, 0, words(key, v)); e != nil {
+						return e
+					}
+				}
+				continue
+			}
 			if cmd.id == 3 {
 				if e = send(2, 0, cmd.body); e != nil {
 					return e
@@ -207,29 +264,46 @@ func (c Config) Serve(conn net.Conn) error {
 			key, v := le.Uint32(cmd.body), le.Uint32(cmd.body[4:])
 			switch key {
 			case 0:
-				if v != 1 && v != 4 && v != 5 {
+				if v > 7 {
 					return fmt.Errorf("unsupported stream mask")
 				}
 				if mode != v {
+					audio = nil
 					iq.tune(iq.offset, c.Rate)
 					display.tune(display.channel.offset, c.Rate)
 					display.pending = nil
 				}
 				mode = v
+				if e = applyMode(); e != nil {
+					return e
+				}
 			case 1:
 				if v > 1 {
 					return fmt.Errorf("invalid stream switch")
 				}
-				if v == 0 {
-					stop()
-					refreshIdle(false)
-				} else if data == nil {
-					if !restarts.allow(time.Now()) {
-						return fmt.Errorf("capture restart limit exceeded")
-					}
-					refreshIdle(true)
-					start()
+				enabled = v == 1
+				if e = applyMode(); e != nil {
+					return e
 				}
+			case afFormat, afRate, afSideband, afOffset, afBandwidth:
+				switch key {
+				case afFormat:
+					af.format = v
+				case afRate:
+					af.rate = v
+				case afSideband:
+					af.sideband = v
+				case afOffset:
+					af.offset = int32(v)
+				case afBandwidth:
+					af.width = v
+				}
+				if enabled && mode&2 != 0 {
+					if err := af.validate(c.Rate); err != nil {
+						return err
+					}
+				}
+				audio = nil
 			case 100:
 				if v < 1 || v > 4 {
 					return fmt.Errorf("unsupported IQ format")

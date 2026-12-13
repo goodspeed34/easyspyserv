@@ -49,7 +49,7 @@ type channel struct {
 	offset    int64
 	step, osc complex128
 	depth     uint32
-	filters   [maxStages]halfBand
+	filters   [12]halfBand
 	scratch   []complex128
 }
 
@@ -62,7 +62,7 @@ func (c *channel) filter(b []byte) []complex128 {
 	for i := range x {
 		x[i] = complex(c.input.value(b[stride*i:]), c.input.value(b[stride*i+stride/2:]))
 	}
-	if c.offset != 0 {
+	if c.step != 0 && c.step != 1 {
 		for i := range x {
 			x[i] *= c.osc
 			c.osc *= c.step
@@ -80,25 +80,27 @@ func (c *channel) iq(b []byte, format uint32) []byte {
 	}
 	x := c.filter(b)
 	out := make([]byte, 0, len(x)*2*int(format))
-	scale := float64(uint64(1) << (8*format - 1))
 	for _, z := range x {
-		for _, v := range [2]float64{real(z), imag(z)} {
-			if format == 4 {
-				out = le.AppendUint32(out, math.Float32bits(float32(v)))
-				continue
-			}
-			n := int32(max(-scale, min(scale-1, math.Round(v*scale))))
-			switch format {
-			case 1:
-				out = append(out, byte(n+128))
-			case 2:
-				out = le.AppendUint16(out, uint16(n))
-			case 3:
-				out = append(out, byte(n), byte(n>>8), byte(n>>16))
-			}
-		}
+		out = appendPCM(out, real(z), format)
+		out = appendPCM(out, imag(z), format)
 	}
 	return out
+}
+
+func appendPCM(out []byte, v float64, format uint32) []byte {
+	if format == 4 {
+		return le.AppendUint32(out, math.Float32bits(float32(v)))
+	}
+	scale := float64(uint64(1) << (8*format - 1))
+	n := int32(max(-scale, min(scale-1, math.Round(v*scale))))
+	switch format {
+	case 1:
+		return append(out, byte(n+128))
+	case 2:
+		return le.AppendUint16(out, uint16(n))
+	default:
+		return append(out, byte(n), byte(n>>8), byte(n>>16))
+	}
 }
 
 // In-place radix-2 transform in natural frequency order.
@@ -170,5 +172,8 @@ func (s *spectrum) frame(b []byte, now time.Time) []byte {
 func (c *channel) tune(offset int64, rate uint32) {
 	limit := (int64(rate) - (int64(rate) >> c.depth)) / 2
 	offset = max(-limit, min(limit, offset))
+	c.mix(offset, rate)
+}
+func (c *channel) mix(offset int64, rate uint32) {
 	*c = channel{input: c.input, depth: c.depth, offset: offset, osc: 1, step: cmplx.Rect(1, -2*math.Pi*float64(offset)/float64(rate))}
 }

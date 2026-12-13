@@ -1,6 +1,6 @@
 # EasySpyServ
 
-An experimental Go receiver server for SpyServer v2 IQ and unsigned 8-bit spectrum streams.
+An experimental Go receiver server for SpyServer v2 status, IQ, U8 spectrum and single-sideband audio streams.
 GPL-3.0-only. One client by default. No authentication or encryption.
 Use loopback or a private tunnel. Compatibility with SDR# and SDR++ is pending.
 
@@ -35,9 +35,33 @@ to cap the entire connection including streaming (default unlimited).
 A session can start or restart capture ten times in a burst, then five times
 per second. Exceeding this budget closes the connection.
 
-Select IQ, U8 FFT or both. Spectrum output is capped at 20 frames/s. DINT4 and
-audio are unavailable. Excess connections and slow subscribers are disconnected.
+Choose any combination of IQ, AF and U8 FFT, or status alone. Spectrum output
+is capped at 20 frames/s. DINT4 compression is unavailable. Excess connections and slow subscribers are disconnected.
 Choose a conservative client limit for the host CPU and network capacity.
+
+## Single-sideband audio
+
+AF supports **USB and LSB only**. Defaults are USB, 2700 Hz bandwidth
+(300–3000 Hz), zero carrier offset and 48 kHz mono signed 16-bit PCM.
+Choose 100–6000 Hz bandwidth. The low edge stays at 300 Hz. The upper edge
+must stay below half the output rate. Offset is relative to the receiver
+center, independent of the IQ and spectrum cursors.
+
+With the default server running, capture its +10 kHz test tone as 1 kHz
+audio from either sideband:
+
+```sh
+python3 examples/ssb.py --sideband usb --offset 9000 --bandwidth 2700 usb.wav
+python3 examples/ssb.py --sideband lsb --offset 11000 --bandwidth 2400 lsb.wav
+```
+
+The example writes ten seconds per file unless you set `--seconds` or the
+source ends earlier. For a receiver tuned to the suppressed carrier, use
+`--offset 0`. The example sets its own per-client parameters. To set defaults
+for clients that request AF without sending controls, start the server with
+`--af-sideband lsb --af-bandwidth 2400 --af-rate 12000 --af-offset 0`.
+The server uses [EasySpyServ-specific AF controls](docs/protocol.md#single-sideband-audio).
+Existing clients need to implement them for interactive audio selection.
 
 ## IQ recordings
 
