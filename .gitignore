@@ -1,0 +1,12 @@
+/.history/
+/bin/
+/easyspyserv
+*.exe
+*.test
+*.out
+__pycache__/
+.vault-notes.md
+.vault-notes-archive/
+.env
+.env.*
+!.env.example

@@ -1,0 +1,20 @@
+.TH EASYSPYSERV-DRIVER 7 "December 13, 2026" "EasySpyServ" "Miscellaneous Information"
+.SH NAME
+easyspyserv-driver \- external receiver program interface
+.SH DESCRIPTION
+Use the exec backend to run a trusted executable without a shell.
+The server passes all positional arguments after the executable, then appends
+the center frequency in Hz and complex sample rate as decimal integers.
+Validate both values in the driver. A connected client can change frequency.
+.PP
+Write a continuous binary stream of alternating I and Q bytes to stdout.
+Unsigned samples use zero point 128.
+With the signed option use two's complement.
+Send diagnostics to stderr. The server reads 4096 complex samples at a time.
+Pace the stream at the requested rate. End of file ends the session.
+.PP
+Each stream start or frequency change opens a fresh process.
+The server can forcibly terminate it at any time. Avoid child processes
+and persistent device state. The executable runs with the server's privileges.
+.SH SEE ALSO
+.BR easyspyserv (1)

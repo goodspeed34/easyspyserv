@@ -1,0 +1,54 @@
+.TH EASYSPYSERV 1 "December 13, 2026" "EasySpyServ" "User Commands"
+.SH NAME
+easyspyserv \- stream receiver IQ samples to a SpyServer v2 client
+.SH SYNOPSIS
+.B easyspyserv
+.RI [ options ]
+.RB [ \-\-
+.IR program " [args ...]]"
+.SH DESCRIPTION
+Run in the foreground and serve one session at a time.
+Only full-rate IQ is supported.
+The listener has no authentication or encryption.
+Keep it on a trusted network.
+.SH OPTIONS
+.TP
+.BR \-d ", " \-\-device " TYPE"
+Select tone (default), rtl (rtl_sdr), rtl_tcp, hackrf (hackrf_transfer)
+or exec (external program).
+.TP
+.BR \-l ", " \-\-listen " HOST:PORT"
+Bind TCP. Default is 127.0.0.1:5555.
+.TP
+.BR \-u ", " \-\-upstream " HOST:PORT"
+Select the rtl_tcp source. Default is 127.0.0.1:1234.
+.TP
+.BR \-f ", " \-\-freq " HZ"
+Initial center frequency. Default is 100000000.
+.TP
+.BR \-r ", " \-\-rate " RATE"
+Complex samples per second. Default is 2400000.
+.TP
+.B \-\-signed
+Interpret exec samples as signed bytes.
+.TP
+.B \-\-list\-devices
+Print backend names without probing hardware.
+.TP
+.BR \-h ", " \-\-help
+Print usage.
+.TP
+.BR \-V ", " \-\-version
+Print the development version.
+.SH EXAMPLES
+.EX
+easyspyserv \-d rtl_tcp \-u localhost:1234
+easyspyserv \-d exec \-\- python3 examples/driver.py
+.EE
+.SH SIGNALS
+Interrupt or SIGTERM closes the listener and active session on Unix.
+.SH EXIT STATUS
+Zero indicates normal shutdown, one a listener failure and two a usage error.
+A capture failure ends only the current session. Logs go to standard error.
+.SH SEE ALSO
+.BR easyspyserv-driver (7)

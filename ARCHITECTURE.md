@@ -1,0 +1,20 @@
+# EasySpyServ architecture
+
+The Go command in cmd/easyspyserv parses options, listens on TCP and serves
+one connection at a time. SIGINT or SIGTERM cancels the listener and session.
+The executable has no external Go dependencies.
+
+internal/server/server.go owns the [wire state](docs/protocol.md). A reader
+goroutine sends bounded commands to the session loop. That loop is the sole
+writer and owns sequence numbers, configuration and capture lifetime.
+Handshake reads and message writes have five-second deadlines.
+
+internal/server/source.go runs one capture per enabled stream. A four-block
+channel bounds buffering. A block holds 4096 unsigned interleaved IQ pairs.
+Cancellation and joining precede a retune. Source errors end the session.
+Drivers use a process pipe, a TCP connection or the in-process oscillator.
+See [driver contract](man/easyspyserv-driver.7) and examples/ for extensions.
+Only trusted operators choose executables. The network supplies numeric tuning.
+
+Tests live beside Go code. tests/smoke.py checks the compiled CLI over TCP.
+The release matrix in docs/release.md tracks integration gaps.
