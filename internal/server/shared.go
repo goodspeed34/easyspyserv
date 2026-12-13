@@ -3,26 +3,28 @@ package server
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 )
 
 type listener struct {
-	blocks chan<- []byte
+	blocks chan<- captureBlock
 	ended  chan error
 }
 type hub struct {
 	join, leave chan *listener
 	done        chan struct{}
+	bandUsers   atomic.Int32
 }
 
 // Shared returns a fixed-center configuration. One actor owns the source and
 // subscriber set. Blocks are immutable and may be read by many sessions.
 func (c Config) Shared(ctx context.Context) Config {
-	h := &hub{make(chan *listener), make(chan *listener), make(chan struct{})}
+	h := &hub{join: make(chan *listener), leave: make(chan *listener), done: make(chan struct{})}
 	go h.run(ctx, c)
 	c.shared = h
 	return c
 }
-func (h *hub) subscribe(ctx context.Context, out chan<- []byte) error {
+func (h *hub) subscribe(ctx context.Context, out chan<- captureBlock) error {
 	l := &listener{out, make(chan error, 1)}
 	select {
 	case h.join <- l:
@@ -45,7 +47,8 @@ func (h *hub) subscribe(ctx context.Context, out chan<- []byte) error {
 func (h *hub) run(ctx context.Context, c Config) {
 	defer close(h.done)
 	clients := make(map[*listener]bool)
-	var data chan []byte
+	var central centralChannel
+	var data chan captureBlock
 	var result chan error
 	var cancel context.CancelFunc
 	stop := func() {
@@ -76,10 +79,15 @@ func (h *hub) run(ctx context.Context, c Config) {
 		case l := <-h.leave:
 			delete(clients, l)
 		case b := <-data:
+			if h.bandUsers.Load() > 0 && b.raw != nil {
+				b.band = central.next(b.raw, c.Rate)
+			} else {
+				central.warm = false
+			}
 			for l := range clients {
 				select {
 				case l.blocks <- b:
-					if b == nil {
+					if b.raw == nil {
 						delete(clients, l)
 					}
 				default:
@@ -94,6 +102,7 @@ func (h *hub) run(ctx context.Context, c Config) {
 			finish(e)
 		}
 		if len(clients) == 0 {
+			central.warm = false
 			stop()
 		}
 	}

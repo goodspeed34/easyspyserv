@@ -81,12 +81,13 @@ func FuzzRead(f *testing.F) {
 func TestToneContinuity(t *testing.T) {
 	for _, rate := range []uint32{2400000, 20000000, 1234567} {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		q := make(chan []byte)
+		q := make(chan captureBlock)
 		done := make(chan error, 1)
 		go func() { done <- tone(ctx, q, rate) }()
 		for block := 0; block < 5; block++ {
 			select {
-			case b := <-q:
+			case packet := <-q:
+				b := packet.raw
 				for j := 0; j < 4096; j++ {
 					phase := (block*4096 + j) * 10000 % int(rate)
 					z := cmplx.Rect(90, 2*math.Pi*float64(phase)/float64(rate))
@@ -185,7 +186,7 @@ func TestHalfBandReference(t *testing.T) {
 	rng := rand.New(rand.NewSource(234))
 	var history [64]complex128
 	p := 0
-	for _, size := range []int{2, 30, 34, 4096, 12} {
+	for _, size := range []int{2, 30, 32, 34, 62, 64, 510, 512, 514, 4096, 12} {
 		block := make([]complex128, size)
 		for i := range block {
 			block[i] = complex(rng.Float64(), rng.Float64())
@@ -249,5 +250,22 @@ func TestFloatIQSanitizing(t *testing.T) {
 	original := bytes.Clone(block)
 	if !bytes.Equal(c.iq(block, 4), want) || !bytes.Equal(block, original) {
 		t.Fatal("float sanitizing")
+	}
+}
+
+func TestDecodeU8Tails(t *testing.T) {
+	var c channel
+	for n := 1; n <= 263; n++ {
+		b := make([]byte, 2*n+1)
+		for i := range b {
+			b[i] = byte(79 * i)
+		}
+		// Deliberately unaligned, including lengths beyond the vector boundary.
+		x := c.filter(b[1:])
+		for i, z := range x {
+			if z != complex(c.input.value(b[2*i+1:]), c.input.value(b[2*i+2:])) {
+				t.Fatalf("size %d index %d", n, i)
+			}
+		}
 	}
 }

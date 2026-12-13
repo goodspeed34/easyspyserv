@@ -84,7 +84,7 @@ func (c Config) Limits() (uint32, uint32, error) {
 	}
 	return 0, 0, fmt.Errorf("unsupported device or rate: %v", c)
 }
-func (c Config) capture(ctx context.Context, out chan<- []byte) error {
+func (c Config) capture(ctx context.Context, out chan<- captureBlock) error {
 	if c.shared != nil {
 		return c.shared.subscribe(ctx, out)
 	}
@@ -163,7 +163,7 @@ func (c Config) capture(ctx context.Context, out chan<- []byte) error {
 			}
 		}
 		select {
-		case out <- b:
+		case out <- captureBlock{raw: b}:
 		case <-ctx.Done():
 			return nil
 		}
@@ -189,9 +189,9 @@ func setupRTL(rw io.ReadWriter, c Config) error {
 	return nil
 }
 
-func (c Config) startCapture(parent context.Context, capacity int) (chan []byte, chan error, context.CancelFunc) {
+func (c Config) startCapture(parent context.Context, capacity int) (chan captureBlock, chan error, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(parent)
-	q := make(chan []byte, capacity)
+	q := make(chan captureBlock, capacity)
 	result := make(chan error, 1)
 	go func() { result <- c.capture(ctx, q) }()
 	return q, result, cancel
@@ -199,7 +199,7 @@ func (c Config) startCapture(parent context.Context, capacity int) (chan []byte,
 
 // tone schedules absolute block deadlines. A late wakeup can deliver multiple
 // blocks without losing samples. Rebase after a long downstream stall.
-func tone(ctx context.Context, out chan<- []byte, rate uint32) error {
+func tone(ctx context.Context, out chan<- captureBlock, rate uint32) error {
 	const size = 4096
 	a, b := rate, uint32(10000)
 	for b != 0 {
@@ -254,7 +254,7 @@ func tone(ctx context.Context, out chan<- []byte, rate uint32) error {
 			fill(buf)
 		}
 		select {
-		case out <- buf:
+		case out <- captureBlock{raw: buf}:
 		case <-ctx.Done():
 			return nil
 		}

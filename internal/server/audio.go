@@ -47,17 +47,26 @@ func (a audioConfig) validate(input uint32) error {
 	return nil
 }
 
+func (a audioConfig) center() float64 {
+	center := float64(lowEdge) + float64(a.width)/2
+	if a.sideband == lsb {
+		return -center
+	}
+	return center
+}
+
 // The mixer centers the desired sideband before coarse decimation. A
 // fractional-delay lowpass then selects its width and resamples in one pass.
 // The output oscillator restores the audio pitch before taking the real part.
 const phases = 64
-const tapsAF = 257
 
 type audioDSP struct {
 	audioConfig
 	tuner           channel
-	kernel          [phases + 1]*[tapsAF]float64
-	history         [2 * tapsAF]complex128
+	bandDepth       uint32
+	previous        []byte
+	kernel          [phases + 1]*[sincTaps]float64
+	history         [2 * sincTaps]complex128
 	pos             int
 	osc, step       complex128
 	phase, den, num uint64
@@ -72,10 +81,7 @@ func newAudio(a audioConfig, input uint32, src samples) *audioDSP {
 		fs /= 2
 		d.tuner.depth++
 	}
-	center := float64(lowEdge) + float64(a.width)/2
-	if a.sideband == lsb {
-		center = -center
-	}
+	center := a.center()
 	d.tuner.mix(0, input)
 	d.tuner.step = cmplx.Rect(1, -2*math.Pi*(float64(a.offset)+center)/float64(input))
 	d.step = cmplx.Rect(1, 2*math.Pi*center/float64(a.rate))
@@ -89,58 +95,64 @@ func newAudio(a audioConfig, input uint32, src samples) *audioDSP {
 		g, r = r, g%r
 	}
 	count := d.num / g
-	kernels := make([][tapsAF]float64, min(count, phases+1))
+	kernels := make([][sincTaps]float64, min(count, phases+1))
 	for index := range kernels {
 		p := uint64(index)
 		if count <= phases {
 			p = (p*phases + count/2) / count
 		}
 		d.kernel[p] = &kernels[index]
-		var sum float64
-		for i := range d.kernel[p] {
-			x := float64(i-tapsAF/2) - float64(p)/phases
-			v := cutoff
-			if x != 0 {
-				v = math.Sin(math.Pi*cutoff*x) / (math.Pi * x)
-			}
-			theta := math.Pi * x / (tapsAF / 2)
-			h := v * (.42 + .5*math.Cos(theta) + .08*math.Cos(2*theta))
-			d.kernel[p][i] = h
-			sum += h
-		}
-		for i := range d.kernel[p] {
-			d.kernel[p][i] /= sum
-		}
+		sincKernel(d.kernel[p], cutoff, float64(p)/phases)
 	}
 	return d
 }
 
 func (d *audioDSP) process(b []byte, emit func([]byte) error) error {
-	for _, z := range d.tuner.filter(b) {
+	return d.resample(d.tuner.filter(b), emit)
+}
+
+func (d *audioDSP) resample(input []complex128, emit func([]byte) error) error {
+	for _, z := range input {
 		if d.pos == 0 {
-			d.pos = tapsAF
+			d.pos = sincTaps
 		}
 		d.pos--
-		d.history[d.pos], d.history[d.pos+tapsAF] = z, z
+		d.history[d.pos], d.history[d.pos+sincTaps] = z, z
 		d.phase += d.num
+		if d.phase < d.den {
+			continue
+		}
+		x := (*[sincTaps]complex128)(d.history[d.pos:])
+		// Consecutive output phases for this input share the entire history.
+		// Collect up to six at a time, keeping the sample clock integer-exact.
 		for d.phase >= d.den {
-			d.phase -= d.den
-			p := (d.phase*phases + d.num/2) / d.num
-			var y complex128
-			x := d.history[d.pos : d.pos+tapsAF]
-			for i, h := range d.kernel[p] {
-				z := x[i]
-				y += complex(real(z)*h, imag(z)*h)
+			var kernels [6]*[sincTaps]float64
+			var values [6]complex128
+			n := 0
+			for n < len(kernels) && d.phase >= d.den {
+				d.phase -= d.den
+				p := (d.phase*phases + d.num/2) / d.num
+				kernels[n] = d.kernel[p]
+				n++
 			}
-			v := real(y * d.osc)
-			d.osc *= d.step
-			d.pending = appendPCM(d.pending, max(-1, min(1, v)), d.format)
-			if len(d.pending) >= int(d.rate/100*d.format) {
-				if err := emit(d.pending); err != nil {
-					return err
+			if vectorFIR && n >= 3 {
+				audioVector(x, &kernels, &values, n)
+			} else {
+				for k, h := range kernels[:n] {
+					values[k] = firDot(x, h)
 				}
-				d.pending = d.pending[:0]
-				d.osc /= complex(cmplx.Abs(d.osc), 0)
+			}
+			for _, y := range values[:n] {
+				v := real(y * d.osc)
+				d.osc *= d.step
+				d.pending = appendPCM(d.pending, max(-1, min(1, v)), d.format)
+				if len(d.pending) >= int(d.rate/100*d.format) {
+					if err := emit(d.pending); err != nil {
+						return err
+					}
+					d.pending = d.pending[:0]
+					d.osc /= complex(cmplx.Abs(d.osc), 0)
+				}
 			}
 		}
 	}

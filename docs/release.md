@@ -94,3 +94,72 @@ These are single runs with a paced synthetic source. They do not establish
 maximum throughput or hardware compatibility. Linux vet, tests, race detector,
 build, smoke.py, streams.py and playback.py passed. Cross-builds succeeded for
 Windows 386 and amd64, Darwin arm64 and Linux arm64.
+
+### Five-client CW and USB simulation
+
+Server 81a4f4c, Linux amd64, i7-1165G7. Ran
+`python3 -B tests/skimmer.py bin/easyspyserv` for 30 seconds per rate.
+All five loopback sessions remained connected with no sequence gaps.
+Each 3 kHz USB listener received 3000 frames at 48 kHz. The audio markers
+at 900, 1300, 2100 and 1500 Hz were at least 64 dB above the other marker
+frequencies in their respective outputs. This measures synthetic tones
+without RF noise, hardware or digital-mode decoding.
+
+| Capture | CW IQ pairs/s | Edges at ±35 kHz relative to center | Server CPU (one core) | Final RSS bytes | SpyServer Mbit/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 MS/s | 124,996.3 | 0.00 dB | 27.3% | 11,550,720 | 7.175 |
+| 5 MS/s | 78,124.8 | −0.33 dB | 89.6% | 12,181,504 | 5.831 |
+
+Traffic includes SpyServer framing and excludes TCP/IP overhead. The 5 MS/s
+case uses deeper IQ decimation, so it sends fewer bytes despite processing
+more input samples.
+
+### Accelerated five-client DSP
+
+Repeated the workload above after adding AVX and shared central filtering.
+At each rate, all four audio clients received 3000 frames in 30 seconds,
+with no sequence gaps on any stream. The other audio markers measured at
+least 64 dB below the selected tone. CW edge levels matched the baseline.
+
+| Capture | CW IQ pairs/s | Server CPU before → after (% of one core) | Final RSS bytes | SpyServer Mbit/s |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MS/s | 124,996.3 | 27.30 → 11.13 | 11,452,416 | 7.175 |
+| 5 MS/s | 78,124.8 | 89.60 → 21.80 | 12,308,480 | 5.831 |
+
+The following medians cover DSP per 4096 input pairs, excluding TCP and
+scheduling. The baseline ran the equivalent five independent tuners on
+81a4f4c. The accelerated test includes creation of one immutable shared
+buffer per block (8192 bytes at 1 MS/s, 2048 at 5 MS/s).
+Run `go test ./internal/server -run '^$' -bench Skimmer -benchmem -benchtime=400ms -count=3`.
+The portable run added `-tags purego` and used 300 ms per trial.
+
+| Capture | Baseline µs | Shared Go µs | Shared AVX µs | Baseline / AVX |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MS/s | 584.121 | 379.255 | 116.933 | 5.00× |
+| 5 MS/s | 427.868 | 198.440 | 57.500 | 7.44× |
+
+TestCentralSignal measured 87.6 and 90.8 dB rejection respectively for a
+specific synthetic blocker 110 times the wanted amplitude, on USB and LSB.
+This does not characterize the entire stopband. Tests also cover vector
+tails, local-to-shared handoff, live retuning and subscriber cleanup.
+Linux vet, tests, race, pure Go, smoke, streams, playback, qualify and
+five-client TCP checks passed. Windows 386/amd64, Darwin arm64 and Linux
+arm64 cross-built. Hardware and actual digital-mode decoding remain open.
+
+### Variable-rate DDC
+
+`python3 -B tests/ddc.py bin/easyspyserv` passed with the default amd64 and
+pure Go builds. A loopback client used IQ ÷3 and FFT ÷5 concurrently, then
+changed to 70 kS/s IQ and 80 kS/s FFT while streaming. The test checked
+GET, tuning bounds, FFT peaks, packet lengths, sequence numbers and return
+to legacy stages. Unit tests verified exact rational counts across uneven
+blocks and rejection of a blocker at 0.70 times output rate by more than
+70 dB for the tested 70,000, 73,123 and 80,000 pairs/s from both inputs.
+
+The five-client synthetic test passed at both 1 and 5 MS/s with legacy
+stages and with `--iq-rate 70000` and `--iq-rate 80000`. In 10-second
+80 kS/s runs, both CW probes at ±35 kHz matched center to 0.01 dB, the
+four USB listeners each received 1000 frames and server CPU measured
+11.8% and 22.6% of a core respectively. At 70 kS/s the probes were ±30 kHz.
+These extensions require client support. Commercial receiver and third-party
+client compatibility remain unverified.

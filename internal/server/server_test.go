@@ -104,11 +104,12 @@ func TestExternalDriver(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	c := Config{Device: "exec", Args: []string{python, "../../examples/driver.py"}, Frequency: 100000000, Rate: 2400000}
-	q := make(chan []byte)
+	q := make(chan captureBlock)
 	end := make(chan error, 1)
 	go func() { end <- c.capture(ctx, q) }()
 	select {
-	case b := <-q:
+	case block := <-q:
+		b := block.raw
 		if !bytes.Equal(b[:4], []byte{208, 128, 128, 208}) {
 			t.Fatal("invalid external samples")
 		}

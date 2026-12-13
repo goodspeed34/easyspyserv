@@ -22,11 +22,18 @@ The simulator keeps the same relative offset when tuned.
 
 Use `./easyspyserv --max-clients 4 -f 100000000 -r 2400000` to share one
 receiver at 100 MHz. Limits from 2 to 64 lock the hardware center. Each listener
-can decimate IQ and spectrum independently by powers of two up to 64 and tune
+can decimate IQ and spectrum independently using standard stages up to ÷64 and tune
 within the captured band. At stage 2, a 2.4 MS/s source delivers 600 kS/s,
 allowing a center offset up to 900 kHz. Requests beyond that window are clamped
 within the device range. The default single listener can retune hardware and
 both streams follow that center.
+
+Clients supporting the [EasySpyServ DDC extension](docs/protocol.md#variable-rate-ddc)
+can also request an integer divisor from 1 to 4096 or a target rate in
+whole samples/s. Set IQ divisor `0x45530102` to 3 for exactly one pair per
+three inputs, or set IQ rate `0x45530101` to 80000 for 80 kS/s. Set the
+rate before tuning the digital center. Standard clients keep their existing
+power-of-two controls.
 
 Use `--read-only` for the same center lock with a single listener.
 Stopped sessions expire after two minutes without commands. Change this with
@@ -140,3 +147,34 @@ Run `go test ./internal/server -run '^$' -bench . -benchmem` for synthetic
 8-, 16- or 24-bit IQ format to skip conversion. Normalized float32 can also
 pass through after a range check. Playback still follows the
 recorded sample rate. See [benchmark results](docs/release.md).
+
+### Five simultaneous skimmer and digital-mode clients
+
+Run `make && python3 -B tests/skimmer.py bin/easyspyserv` for a 30-second
+measurement at each of 1 and 5 MS/s. The test serves synthetic IQ over
+loopback, with one signed 16-bit IQ listener and four 48 kHz mono signed
+16-bit USB listeners. Use `--seconds 120` for longer runs.
+
+With legacy controls, a 70 kHz CW span needs stage 3 at 1 MS/s (125 kS/s) or stage 6 at 5 MS/s
+(78.125 kS/s). The client can select the central 70 kHz. Each USB passband
+covers 300–3300 Hz above its dial. The test checks marker tones, sample
+rates and frame sequences. It does not decode CW, FT8, FT4 or WSPR.
+
+For a full 70 kHz CW span, use `python3 -B tests/skimmer.py bin/easyspyserv --iq-rate 80000`.
+This leaves 5 kHz on each side for the anti-alias filter. The test measures
+±35 kHz. For exactly 70 kS/s use `--iq-rate 70000`. The probes then move
+to ±30 kHz because ±35 kHz coincide at the Nyquist limit.
+
+### DSP acceleration
+
+The default amd64 build uses AVX automatically when the processor and OS
+support it. Build with `go build -tags purego -o bin/easyspyserv-go ./cmd/easyspyserv`
+to compare with the portable implementation. Run
+`go test ./internal/server -run '^$' -bench Skimmer -benchmem` to measure
+just the five listeners' DSP.
+
+For shared U8 receivers, place nearby USB channels close to the capture
+center to share filtering. At 1 MS/s each complete passband must fit within
+±31.25 kHz of center. At 5 MS/s the limit is ±39.0625 kHz. Channels outside
+that region remain available with independent filtering. IQ tuning and
+the 70 kHz CW span are unaffected.

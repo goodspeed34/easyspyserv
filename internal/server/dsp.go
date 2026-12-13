@@ -28,37 +28,57 @@ var taps = func() [16]float64 {
 	return h
 }()
 
-// Mirror the odd samples so every symmetric pair is available without
-// wrapping the index inside the dot product. Even samples only need a delay.
+// Split the half-band FIR into a delay for the even samples and a
+// symmetric convolution for the odd samples. Keep both histories in time
+// order so adjacent outputs can be evaluated together.
 type halfBand struct {
-	odd  [64]complex128
-	even [16]complex128
-	pos  int
+	odd  [31]complex128
+	even [15]complex128
 }
 
 func (f *halfBand) down(x []complex128) []complex128 {
-	p := f.pos
-	for j := 0; j < len(x); j += 2 {
-		p = (p - 1) & 31
-		f.even[p&15] = x[j]
-		f.odd[p], f.odd[p+32] = x[j+1], x[j+1]
-		h := f.odd[p : p+32]
-		y := f.even[(p+15)&15] * .5
-		// Four taps per iteration retain the original summation order.
-		for k := 0; k < 16; k += 4 {
-			z0 := h[k] + h[31-k]
-			y += complex(taps[k]*real(z0), taps[k]*imag(z0))
-			z1 := h[k+1] + h[30-k]
-			y += complex(taps[k+1]*real(z1), taps[k+1]*imag(z1))
-			z2 := h[k+2] + h[29-k]
-			y += complex(taps[k+2]*real(z2), taps[k+2]*imag(z2))
-			z3 := h[k+3] + h[28-k]
-			y += complex(taps[k+3]*real(z3), taps[k+3]*imag(z3))
+	const chunk = 256
+	var odd [31 + chunk]complex128
+	var even [15 + chunk]complex128
+	out := x[:len(x)/2]
+	dst := out
+	for len(dst) > 0 {
+		n := min(len(dst), chunk)
+		copy(odd[:], f.odd[:])
+		copy(even[:], f.even[:])
+		i := 0
+		if vectorFIR && n >= 16 {
+			i = n &^ 15
+			splitVector(&x[0], &even[15], &odd[31], i)
 		}
-		x[j/2] = y
+		for k := i; k < n; k++ {
+			even[k+15], odd[k+31] = x[2*k], x[2*k+1]
+		}
+		copy(f.odd[:], odd[n:n+31])
+		copy(f.even[:], even[n:n+15])
+		if i > 0 {
+			downVector(&dst[0], &even[0], &odd[0], i)
+		}
+		for ; i < n; i++ {
+			h := odd[i : i+32]
+			y := even[i] * .5
+			// Four taps per iteration retain the original summation order.
+			for k := 0; k < 16; k += 4 {
+				z0 := h[k] + h[31-k]
+				y += complex(taps[k]*real(z0), taps[k]*imag(z0))
+				z1 := h[k+1] + h[30-k]
+				y += complex(taps[k+1]*real(z1), taps[k+1]*imag(z1))
+				z2 := h[k+2] + h[29-k]
+				y += complex(taps[k+2]*real(z2), taps[k+2]*imag(z2))
+				z3 := h[k+3] + h[28-k]
+				y += complex(taps[k+3]*real(z3), taps[k+3]*imag(z3))
+			}
+			dst[i] = y
+		}
+		dst = dst[n:]
+		x = x[2*n:]
 	}
-	f.pos = p
-	return x[:len(x)/2]
+	return out
 }
 
 type channel struct {
@@ -66,6 +86,8 @@ type channel struct {
 	offset    int64
 	step, osc complex128
 	depth     uint32
+	ddc       ddcConfig
+	converter *rateConverter
 	filters   [12]halfBand
 	scratch   []complex128
 	output    []byte
@@ -78,7 +100,12 @@ func (c *channel) filter(b []byte) []complex128 {
 	}
 	x := c.scratch[:len(b)/stride]
 	if stride == 2 {
-		for i := range x {
+		i := 0
+		if vectorFIR && len(x) >= 8 {
+			i = len(x) &^ 7
+			decodeVector(&b[0], &x[0], i)
+		}
+		for ; i < len(x); i++ {
 			x[i] = complex((float64(b[2*i])-128)/128, (float64(b[2*i+1])-128)/128)
 		}
 	} else if stride == 4 {
@@ -90,6 +117,10 @@ func (c *channel) filter(b []byte) []complex128 {
 			x[i] = complex(c.input.value(b[stride*i:]), c.input.value(b[stride*i+stride/2:]))
 		}
 	}
+	return c.filterComplex(x)
+}
+
+func (c *channel) filterComplex(x []complex128) []complex128 {
 	if c.step != 0 && c.step != 1 {
 		osc, step := c.osc, c.step
 		for i := range x {
@@ -98,13 +129,22 @@ func (c *channel) filter(b []byte) []complex128 {
 		}
 		c.osc = osc / complex(cmplx.Abs(osc), 0)
 	}
+	if c.converter != nil {
+		return c.converter.process(c, x)
+	}
+	return c.decimate(x)
+}
+
+func (c *channel) decimate(x []complex128) []complex128 {
 	for i := uint32(0); i < c.depth; i++ {
 		x = c.filters[i].down(x[:len(x)&^1])
 	}
 	return x
 }
 
-func (c *channel) passthrough() bool { return c.depth == 0 && (c.step == 0 || c.step == 1) }
+func (c *channel) passthrough() bool {
+	return c.converter == nil && c.depth == 0 && (c.step == 0 || c.step == 1)
+}
 
 // The caller must finish sending the returned slice before the next call.
 func (c *channel) iq(b []byte, format uint32) []byte {
@@ -283,6 +323,12 @@ type spectrum struct {
 // histories replaces everything the skipped prefix could contribute.
 // Drop only whole decimation groups and advance the mixer in the same order.
 func (s *spectrum) advance(b []byte) {
+	if d := s.converter; d != nil {
+		d.discard = true
+		s.filter(b)
+		d.discard = false
+		return
+	}
 	group := 1 << s.depth
 	stride := 2 * s.input.bytes()
 	skip := (len(b)/stride - 64*(group-1)) &^ (group - 1)
@@ -353,9 +399,14 @@ func (s *spectrum) frame(b []byte, now time.Time) []byte {
 
 // tune keeps the entire requested output band inside the capture.
 func (c *channel) tune(offset int64, rate uint32) {
-	limit := (int64(rate) - (int64(rate) >> c.depth)) / 2
+	limit := c.halfRange(rate)
 	offset = max(-limit, min(limit, offset))
+	cfg := c.ddc
 	c.mix(offset, rate)
+	if cfg != (ddcConfig{}) {
+		c.ddc = cfg
+		c.depth, c.converter = cfg.plan(rate)
+	}
 }
 func (c *channel) mix(offset int64, rate uint32) {
 	*c = channel{input: c.input, depth: c.depth, offset: offset, osc: 1, step: cmplx.Rect(1, -2*math.Pi*float64(offset)/float64(rate))}

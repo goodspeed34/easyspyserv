@@ -180,7 +180,7 @@ func (c *Config) Recording(path string, loop, explicitCenter bool) error {
 	}
 	return nil
 }
-func (c Config) play(ctx context.Context, out chan<- []byte) error {
+func (c Config) play(ctx context.Context, out chan<- captureBlock) error {
 	f, e := os.Open(c.path)
 	if e != nil {
 		return e
@@ -229,7 +229,7 @@ func (c Config) play(ctx context.Context, out chan<- []byte) error {
 		if used == 0 {
 			// End marker follows the last block in FIFO order, including shared playback.
 			select {
-			case out <- nil:
+			case out <- captureBlock{}:
 			case <-ctx.Done():
 				return nil
 			}
@@ -247,7 +247,7 @@ func (c Config) play(ctx context.Context, out chan<- []byte) error {
 			}
 		}
 		select {
-		case out <- buf[:used]:
+		case out <- captureBlock{raw: buf[:used]}:
 		case <-ctx.Done():
 			return nil
 		}

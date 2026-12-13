@@ -69,6 +69,40 @@ FFT stream 4 defines
 10–150 dB span and maximum offset 100. Validate signed offset semantics,
 bin ordering, DINT4 prediction and reset rules before implementing these paths.
 
+## Variable-rate DDC
+
+These private EasySpyServ SET and GET keys independently control IQ and
+the samples feeding the FFT. The advertised six standard stages are unchanged.
+
+| Key | Selects | Nonzero value |
+|---|---|---|
+| `0x45530101` | IQ target rate | Complex pairs/s |
+| `0x45530102` | IQ divisor | Integer 1–4096 |
+| `0x45530103` | FFT input target rate | Complex pairs/s |
+| `0x45530104` | FFT input divisor | Integer 1–4096 |
+
+For capture rate F, a target rate R must satisfy F/4096 ≤ R ≤ F and be
+a whole number. Divisor D selects exactly F/D even if this is fractional.
+Invalid values close the session. Setting either key to zero selects full
+rate for that stream. The last SET wins among rate, divisor and legacy
+stage (102 or 202). GET returns the selected value and zero for inactive
+selectors. Setting a legacy stage clears the corresponding private keys.
+A DDC SET sends client sync, resets only that channel's DSP history and
+clamps its digital center to the new tuning range. Sequence numbers continue.
+In shared mode the allowed offset is at most floor((F − output rate)/2).
+Set the rate before the center. FFT width and the 20 Hz refresh cap still apply.
+
+For example, after HELLO on a shared receiver, send SET words
+`(0x45530101, 80000)`, `(101, 14035000)`, `(100, 2)`, then `(1, 1)` to
+receive signed 16-bit IQ centered on 14.035 MHz if in range. Confirm the
+rate via GET before enabling when server support is uncertain.
+
+After N input pairs from reset the output count is floor(N × R/F) or
+floor(N/D). Read the header length for every IQ packet. Empty blocks
+produce no IQ packet. At 1 MS/s and 70 kS/s the 4096-pair input blocks
+produce 286 or 287 pairs. Allow guard space for the filter transition.
+For a 70 kHz usable span choose 80 kS/s.
+
 ## Single-sideband audio
 
 The public header assigns AF stream 2 and messages 200–203. The following
@@ -101,6 +135,11 @@ last packet on file EOF. U8 centers on 128, signed integers use two’s compleme
 and floats are normalized to ±1. Message type is 199 plus the format ID.
 Changing a control resets audio filter history and discards partial packets.
 No unsolicited extension messages are sent to clients using the default IQ mode.
+
+Shared U8 capture can apply common half-band filters before individual AF
+mixers for passbands near capture center. AF samples can differ slightly
+from independent full-rate mixing. The input clock, requested passband,
+packet sizes, settings and sequence rules stay the same.
 
 ## Operating behavior beyond framing
 

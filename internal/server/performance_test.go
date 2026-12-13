@@ -101,3 +101,42 @@ func BenchmarkFloatIQ(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkSkimmer measures the DSP for one IQ and four USB clients per
+// 4096-pair input block. tests/skimmer.py covers scheduling and TCP as well.
+func BenchmarkSkimmer(b *testing.B) {
+	for _, rate := range []uint32{1000000, 5000000} {
+		b.Run(fmt.Sprint(rate), func(b *testing.B) {
+			iq := channel{depth: 3}
+			if rate == 5000000 {
+				iq.depth = 6
+			}
+			iq.tune(-65000, rate)
+			var central centralChannel
+			var audio []*audioDSP
+			for _, offset := range []int32{-26000, -20000, -10000, -4400} {
+				a := defaultAudio()
+				a.width = 3000
+				a.offset = offset
+				d := newAudio(a, rate, samples{})
+				d.useBand(rate)
+				audio = append(audio, d)
+			}
+			block := make([]byte, 8192)
+			for i := range block {
+				block[i] = byte(i * 17)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				iq.iq(block, 2)
+				packet := captureBlock{raw: block, band: central.next(block, rate)}
+				for _, a := range audio {
+					if err := a.processBlock(packet, func([]byte) error { return nil }); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}

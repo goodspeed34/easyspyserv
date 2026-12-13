@@ -125,7 +125,7 @@ func (c Config) Serve(conn net.Conn) error {
 		if c.shared == nil {
 			return lo, hi
 		}
-		half := (int64(c.Rate) - (int64(c.Rate) >> ch.depth)) / 2
+		half := ch.halfRange(c.Rate)
 		return uint32(max(int64(lo), int64(c.Frequency)-half)), uint32(min(int64(hi), int64(c.Frequency)+half))
 	}
 	syncClient := func() error {
@@ -161,10 +161,19 @@ func (c Config) Serve(conn net.Conn) error {
 			}
 		}
 	}()
-	var data chan []byte
+	var data chan captureBlock
 	var cancel context.CancelFunc
 	var result chan error
+	var audio *audioDSP
+	resetAudio := func() {
+		if audio != nil && audio.bandDepth != 0 {
+			c.shared.bandUsers.Add(-1)
+		}
+		audio = nil
+	}
+
 	stop := func() {
+		resetAudio()
 		if data != nil {
 			cancel()
 			<-result
@@ -176,11 +185,10 @@ func (c Config) Serve(conn net.Conn) error {
 	mode := uint32(1)
 	enabled := false
 	af := defaultAudio()
-	var audio *audioDSP
 	emitAudio := func(b []byte) error { return send(199+af.format, 2, b) }
 
 	start := func() {
-		audio = nil
+		resetAudio()
 		iq.tune(iq.offset, c.Rate)
 		display.tune(display.channel.offset, c.Rate)
 		display.pending = nil
@@ -214,8 +222,9 @@ func (c Config) Serve(conn net.Conn) error {
 		if enabled {
 			active = 1
 		}
-		return map[uint32]uint32{0: mode, 1: active, 2: 0, 100: format, 101: uint32(int64(c.Frequency) + iq.offset), 102: iq.depth, 103: 0,
-			200: 1, 201: uint32(int64(c.Frequency) + display.channel.offset), 202: display.depth, 203: uint32(int32(display.offset)), 204: uint32(display.span), 205: uint32(display.width),
+		return map[uint32]uint32{0: mode, 1: active, 2: 0, 100: format, 101: uint32(int64(c.Frequency) + iq.offset), 102: iq.stage(), 103: 0,
+			200: 1, 201: uint32(int64(c.Frequency) + display.channel.offset), 202: display.stage(), 203: uint32(int32(display.offset)), 204: uint32(display.span), 205: uint32(display.width),
+			iqRate: iq.ddc.rate, iqDivisor: iq.ddc.divisor, fftRate: display.ddc.rate, fftDivisor: display.ddc.divisor,
 			afFormat: af.format, afRate: af.rate, afSideband: af.sideband, afOffset: uint32(af.offset), afBandwidth: af.width}
 	}
 	for {
@@ -224,7 +233,8 @@ func (c Config) Serve(conn net.Conn) error {
 			data = nil
 			cancel()
 			return err
-		case b := <-data:
+		case block := <-data:
+			b := block.raw
 			if b == nil {
 				if audio != nil && len(audio.pending) > 0 {
 					return emitAudio(audio.pending)
@@ -241,8 +251,14 @@ func (c Config) Serve(conn net.Conn) error {
 			if mode&2 != 0 {
 				if audio == nil {
 					audio = newAudio(af, c.Rate, c.rec.samples)
+					if c.shared != nil && c.rec.bytes() == 1 && c.Rate >= 480000 {
+						audio.useBand(c.Rate)
+						if audio.bandDepth != 0 {
+							c.shared.bandUsers.Add(1)
+						}
+					}
 				}
-				if e = audio.process(b, emitAudio); e != nil {
+				if e = audio.processBlock(block, emitAudio); e != nil {
 					return e
 				}
 			}
@@ -287,7 +303,7 @@ func (c Config) Serve(conn net.Conn) error {
 					return fmt.Errorf("unsupported stream mask")
 				}
 				if mode != v {
-					audio = nil
+					resetAudio()
 					iq.tune(iq.offset, c.Rate)
 					display.tune(display.channel.offset, c.Rate)
 					display.pending = nil
@@ -322,7 +338,7 @@ func (c Config) Serve(conn net.Conn) error {
 						return err
 					}
 				}
-				audio = nil
+				resetAudio()
 			case 100:
 				if v < 1 || v > 4 {
 					return fmt.Errorf("unsupported IQ format")
@@ -353,14 +369,29 @@ func (c Config) Serve(conn net.Conn) error {
 				if e = syncClient(); e != nil {
 					return e
 				}
+			case iqRate, iqDivisor, fftRate, fftDivisor:
+				target := &iq
+				if key == fftRate || key == fftDivisor {
+					target = &display.channel
+					display.pending = nil
+					display.next = time.Time{}
+				}
+				if err := target.setDDC(key, v, c.Rate); err != nil {
+					return err
+				}
+				if e = syncClient(); e != nil {
+					return e
+				}
 			case 102, 202:
 				if v > maxStages {
 					return fmt.Errorf("unsupported decimation")
 				}
 				if key == 102 {
+					iq.ddc = ddcConfig{}
 					iq.depth = v
 					iq.tune(iq.offset, c.Rate)
 				} else {
+					display.ddc = ddcConfig{}
 					display.depth = v
 					display.tune(display.channel.offset, c.Rate)
 					display.pending = nil

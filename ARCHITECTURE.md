@@ -26,7 +26,7 @@ A single goroutine serializes joins, departures and immutable block distribution
 Full subscriber queues cause disconnection. Slots count TCP sessions even when
 streaming is disabled. Shutdown waits for the capture worker and client handlers.
 
-dsp.go mixes requested offsets to baseband before cascaded 63-tap half-band
+For IQ and spectrum, dsp.go mixes requested offsets to baseband before cascaded 63-tap half-band
 filters. Each session has separate IQ and spectrum phase and filter histories.
 The FFT uses a periodic Hann window, radix-2 transform, centered bin order
 and peak reduction to the requested width. A monotonic deadline caps refresh.
@@ -68,8 +68,8 @@ even with mask zero, which releases capture. All data paths consume the same
 immutable input block. A single writer maintains separate sequence counters.
 
 Each session initializes its own AF defaults. Only TCP commands change them.
-audio.go mixes the selected sideband midpoint to DC, applies up to twelve
-half-band stages and resamples with 257-tap Blackman-windowed sinc filters.
+The audio path mixes the sideband midpoint to DC, decimates through up to
+twelve half-band stages and resamples with 257-tap Blackman-windowed sinc filters.
 The 65 fractional-delay coefficient sets cover one sample interval. An integer
 phase accumulator preserves the output clock across blocks. A second oscillator
 restores positive or negative audio pitch and the real component becomes mono
@@ -86,8 +86,15 @@ formats or for matching float32 after checking every magnitude. Other
 conversions reuse session storage. Direct integer narrowing rounds ties
 away from zero and saturates the positive endpoint.
 
-The half-band filter keeps a mirrored history for the symmetric tap pairs
-and a separate delay line for the center tap. During spectrum refresh gaps
+The half-band filter separates odd and even samples in 256-output tiles.
+The odd branch retains 31 samples for symmetric pairs. The even branch
+delays the center tap by 15 pairs. On amd64, CPUID and XGETBV check AVX
+and OS register support before enabling vector U8 expansion, sample
+separation, 16-output FIR batches and 3–6 audio phases per history window.
+Each accumulator retains scalar tap order. Other CPUs, builds with the
+purego tag and short tails use Go code.
+
+During spectrum refresh gaps
 the mixer still advances once per input. Only a suffix must pass through
 the filters. At depth d, keeping 64 inputs per stage requires at most
 64 × (2^d − 1) original samples, plus alignment to a whole decimation group.
@@ -99,3 +106,50 @@ The audio resampler builds at most 65 coefficient sets per configuration.
 For phase increment N and denominator D, the residual phase after each
 output is a multiple of gcd(N, D) below N. Small ratios need only the
 corresponding subset of the fractional-delay table.
+
+## Variable-rate downconversion
+
+IQ and spectrum each own a ddcConfig. Exact powers of two reuse the
+half-band cascade. Other ratios use enough half-band stages to leave at
+least 1.25 times the output rate when an initial stage is possible. The
+remaining ratio is below 2.5. A 257-tap Blackman-windowed sinc at 94% of
+output Nyquist applies the final low-pass and fractional delay in one pass.
+The phase table uses the reduced ratio for up to 128 phases and linear
+interpolation between 129 endpoints for larger phase counts.
+
+The integer clock advances in original input units. A partial coarse group
+is retained across calls. Each output timestamp indexes a window of coarse
+history, including for a short final WAV block. AVX evaluates four windows
+at a time. The Go path handles tails and other CPUs. During FFT refresh
+gaps the converter updates history and clock without evaluating output FIRs.
+
+## Shared audio filtering
+
+For shared U8 capture at 480 kS/s or higher, band.go selects up to five
+stages while keeping the common rate at or above 120 kS/s. A session
+uses this path only when its entire sideband lies within ±¼ of the common
+rate around capture center. An atomic count gates the hub's FIR work.
+The hub attaches one immutable complex slice per block while requested.
+Clients copy that slice into private mixer storage. IQ and spectrum keep
+the original input. Other audio tunings use the full-rate mixer.
+
+For decimation factor G, the cascade selects index G−1 with delay
+31 × (G−1). Moving the mixer after these stages therefore starts its
+oscillator at the phase for input index −30 × (G−1). The fractional
+resampler still uses the original clock and total depth. The common
+filter can slightly change audio levels and stopband leakage.
+
+Each full block has 4096 pairs. At depth five, 1984 prior pairs suffice
+to initialize the cascade. The hub withholds its first block of filtered
+output after idle. New and retuned listeners start from zero history.
+For queued blocks missing shared output, the session replays a suffix
+of the preceding raw block. A short final WAV block is followed by EOF.
+
+## Shared receiver workload test
+
+tests/skimmer.py creates a temporary stereo U8 WAV with seven coherent
+tones. The looped recording feeds one shared capture through five independent
+TCP sessions. Three probes measure the center and edges of a 70 kHz CW span.
+Four separate USB tuners recover different audio markers. All clients count
+frames over the same wall-clock interval after a one-second warmup. The test
+uses tests/qualify.py for wire sequence checks and Linux server CPU and RSS.

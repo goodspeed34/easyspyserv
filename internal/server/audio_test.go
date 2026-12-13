@@ -97,3 +97,29 @@ func TestAudioKernelCoverage(t *testing.T) {
 		}
 	}
 }
+
+func TestAudioVector(t *testing.T) {
+	if !vectorFIR {
+		t.Skip("AVX unavailable")
+	}
+	var x [sincTaps]complex128
+	var h [6]*[sincTaps]float64
+	for i := range x {
+		x[i] = complex(math.Sin(float64(i)), math.Cos(float64(i)))
+	}
+	for k := range h {
+		h[k] = new([sincTaps]float64)
+		for i := range h[k] {
+			h[k][i] = math.Sin(float64(k+1) * float64(i+1))
+		}
+	}
+	for n := 3; n <= 6; n++ {
+		var y [6]complex128
+		audioVector(&x, &h, &y, n)
+		for i := 0; i < n; i++ {
+			if y[i] != firDot(&x, h[i]) {
+				t.Fatalf("phase %d of %d", i, n)
+			}
+		}
+	}
+}
