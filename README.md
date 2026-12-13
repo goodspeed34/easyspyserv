@@ -40,7 +40,7 @@ The exec backend runs a trusted program in any language. See
 ## Develop and install
 
 Run `go test ./...`, `go vet ./...` and `go test -race ./...` on a race-enabled host.
-On Linux, run `make && python3 tests/smoke.py bin/easyspyserv` for a TCP session.
+On Linux, run `make && python3 tests/smoke.py bin/easyspyserv` for external-driver and simulated rtl_tcp loopback sessions.
 Use `make install PREFIX="$HOME/.local"` with GNU install, then
 `man easyspyserv` and `man 7 easyspyserv-driver`. Use the same prefix with make uninstall.
 

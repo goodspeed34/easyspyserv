@@ -10,6 +10,7 @@ claim. Record any unsupported reference features explicitly with trace evidence.
 - [x] Validate help, version, backend listing and usage errors.
 - [x] Lint both manuals and stage installation under DESTDIR.
 - [x] Test net.Pipe session, invalid lengths, conversion vectors, rtl_tcp command bytes and external Python sample producer.
+- [x] Linux loopback TCP smoke tests passed for exec and simulated rtl_tcp, including rate, tuning and exact IQ payload.
 - [ ] Run TCP smoke test in CI and native tests on all target operating systems.
 - [ ] Verify reproducible artifacts, checksums, GPL source distribution and third-party notices.
 

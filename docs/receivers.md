@@ -8,7 +8,7 @@ architecture, rate, gain, center and client build. Never infer support from a si
 | Family | Path | Key variations and tests |
 |---|---|---|
 | RTL2832U dongles | rtl_sdr or rtl_tcp | R820T/R820T2, R828D, E4000, Blog V3/V4 driver differences, direct sampling and tuning boundaries |
-| Network RTL | rtl_tcp | Classic RTL0 greeting, reconnect, network stalls, reject incompatible extensions |
+| Network RTL | rtl_tcp | Simulated RTL0 greeting and payload passed locally. Check real hardware,, reconnect, network stalls, reject incompatible extensions |
 | HackRF One and variants | hackrf_transfer | Host tool and firmware pairing, signed I/Q polarity, sustained USB rate |
 | Airspy R0/R2/Mini | Soapy via exec | Probe available discrete rates and serial selection for each board |
 | Airspy HF+ and Discovery | Soapy via exec | Separate HF module, band gaps, native rates and gain modes |

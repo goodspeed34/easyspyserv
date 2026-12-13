@@ -16,5 +16,5 @@ Drivers use a process pipe, a TCP connection or the in-process oscillator.
 See [driver contract](man/easyspyserv-driver.7) and examples/ for extensions.
 Only trusted operators choose executables. The network supplies numeric tuning.
 
-Tests live beside Go code. tests/smoke.py checks the compiled CLI over TCP.
+Tests live beside Go code. tests/smoke.py checks the compiled CLI over TCP with an external driver and a simulated rtl_tcp upstream.
 The release matrix in docs/release.md tracks integration gaps.
