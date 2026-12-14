@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"easyspyserv/internal/control"
 	"easyspyserv/internal/server"
 	"flag"
 	"fmt"
@@ -15,6 +16,10 @@ import (
 )
 
 func main() {
+	api := flag.String("control-addr", "", "opt-in receiver control IP:port")
+	cert := flag.String("control-cert", "", "TLS certificate")
+	key := flag.String("control-key", "", "TLS key")
+	parent := flag.Bool("parent-stdin", false, "stop at parent stdin EOF")
 	addr := flag.String("listen", "127.0.0.1:5555", "TCP listener")
 	device := flag.String("device", "tone", "tone, rtl, rtl_tcp, hackrf, wav, extio or exec")
 	file := flag.String("file", "", "stereo WAV or RF64 IQ recording")
@@ -112,6 +117,17 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(ctx, func() { l.Close() })
+	if *parent {
+		go func() { var b [1]byte; os.Stdin.Read(b[:]); stop() }()
+	}
+	if *api != "" {
+		token := os.Getenv("EASYSPYSERV_CONTROL_TOKEN")
+		os.Unsetenv("EASYSPYSERV_CONTROL_TOKEN")
+		if err := control.Run(ctx, l, c, *clients, *fixed, *api, *cert, *key, token); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	if *clients > 1 || *fixed {

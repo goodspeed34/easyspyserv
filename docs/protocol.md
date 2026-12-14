@@ -157,3 +157,9 @@ A [distributed configuration example](https://github.com/hoseake/RTL-SDR/blob/ma
 also highlights deployment features: directory listing, station metadata, session
 duration, client count, control permission, receiver selection and forced compression.
 Treat these as separate operational features. No directory registration is performed.
+
+## Receiver control
+
+Opt in with --control-addr. Send Authorization with the Bearer scheme and the value of EASYSPYSERV_CONTROL_TOKEN. GET /v1/receiver and GET /v1/health report frequency_hz, sample_rate, generation, blocks, state, retunable, min_hz, max_hz and max_clients. Ready indicates that the requested configuration is available. Observe increasing blocks when streaming. The initial capture starts on demand.
+
+POST /v1/retune accepts up to 1024 bytes with exactly one object such as `{"frequency_hz":7100000,"expected_generation":1}`. Check the returned generation before using new data sessions. HTTP 401 indicates authentication failure, 409 contention or stale generation, 422 unsupported tuning, and 503 unsuccessful capture verification. Re-read status after a failure. Control does not alter the binary protocol. AF settings remain per connection.

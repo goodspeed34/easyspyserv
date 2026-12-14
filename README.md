@@ -1,7 +1,7 @@
 # EasySpyServ
 
 An experimental Go receiver server for SpyServer v2 status, IQ, U8 spectrum and single-sideband audio streams.
-GPL-3.0-only. One client by default. No authentication or encryption.
+GPL-3.0-only. One client by default. Spy Server sample connections are unauthenticated and unencrypted.
 Use loopback or a private tunnel. Compatibility with SDR# and SDR++ is pending.
 
 ## Run
@@ -184,3 +184,9 @@ center to share filtering. At 1 MS/s each complete passband must fit within
 ±31.25 kHz of center. At 5 MS/s the limit is ±39.0625 kHz. Channels outside
 that region remain available with independent filtering. IQ tuning and
 the 70 kHz CW span are unaffected.
+
+## Optional receiver control
+
+Set EASYSPYSERV_CONTROL_TOKEN to a randomly generated secret supplied by the station operator. Start with `easyspyserv --listen 127.0.0.1:5555 --control-addr 127.0.0.1:5556 --max-clients 16 --device tone --freq 14100000 --rate 1000000`. Cleartext control is restricted to literal loopback. For remote control provide --control-cert and --control-key for TLS. Keep the data port on a trusted network.
+
+The control listener is off by default. Enabling it selects shared acquisition even with one slot. A retune affects all listeners and closes their data connections. Read-only sources and recordings reject frequency changes. See [receiver control](docs/protocol.md#receiver-control).

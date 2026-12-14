@@ -13,6 +13,7 @@ type listener struct {
 type hub struct {
 	join, leave chan *listener
 	done        chan struct{}
+	blocks      atomic.Uint64
 	bandUsers   atomic.Int32
 }
 
@@ -79,6 +80,9 @@ func (h *hub) run(ctx context.Context, c Config) {
 		case l := <-h.leave:
 			delete(clients, l)
 		case b := <-data:
+			if b.raw != nil {
+				h.blocks.Add(1)
+			}
 			if h.bandUsers.Load() > 0 && b.raw != nil {
 				b.band = central.next(b.raw, c.Rate)
 			} else {
@@ -113,4 +117,35 @@ func (c Config) Wait() {
 	if c.shared != nil {
 		<-c.shared.done
 	}
+}
+func (c Config) Blocks() uint64 { return c.shared.blocks.Load() }
+
+// Prime retains a subscription until the caller cancels it.
+func (c Config) Prime(ctx context.Context) error {
+	ch := make(chan captureBlock, 4)
+	done := make(chan error, 1)
+	go func() { done <- c.shared.subscribe(ctx, ch) }()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-done:
+		return fmt.Errorf("source stopped")
+	case b := <-ch:
+		if b.raw == nil {
+			return fmt.Errorf("no input")
+		}
+	}
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			case <-ch:
+			}
+		}
+	}()
+	return nil
 }

@@ -153,3 +153,7 @@ TCP sessions. Three probes measure the center and edges of a 70 kHz CW span.
 Four separate USB tuners recover different audio markers. All clients count
 frames over the same wall-clock interval after a one-second warmup. The test
 uses tests/qualify.py for wire sequence checks and Linux server CPU and RSS.
+
+## Controlled shared acquisition
+
+The optional control service serializes receiver epochs. Each epoch owns a cancellable shared hub and a joined set of TCP sessions. Before changing hardware it cancels the epoch, closes sockets and waits for capture and sessions. A replacement hub reopens the source and confirms its first block before acknowledgment. A failed transition tries the previous center with a fresh generation. Data clients must reconnect. The process, listeners and credential survive. Never allow ordinary IQ or FFT tuning to move the shared hardware center.

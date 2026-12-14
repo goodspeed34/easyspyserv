@@ -163,3 +163,10 @@ four USB listeners each received 1000 frames and server CPU measured
 11.8% and 22.6% of a core respectively. At 70 kS/s the probes were ±30 kHz.
 These extensions require client support. Commercial receiver and third-party
 client compatibility remain unverified.
+
+## Shared receiver control · Slice 7
+- [x] Windows amd64 vet, daemon build, five full race runs and twenty control race runs.
+- [x] Synthetic tone retune and stale/concurrent generation tests. Skim Master verified a scheduled center change without replacing the process.
+- [x] Local RF64 IQ playback at 21,038,400 Hz and 96 kS/s with simultaneous IQ, two USB channels and FFT. Separate synthetic markers verified individual demodulated frequencies.
+- [x] CGO-disabled Windows amd64, Linux amd64/arm64 and macOS arm64 builds.
+- [ ] Repeat native Linux and macOS race, process-group and physical receiver retune/rollback checks. Validate remote TLS deployment on the target host.

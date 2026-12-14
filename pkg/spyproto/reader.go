@@ -8,35 +8,37 @@ import (
 )
 
 const (
-	Version    = 0x020006a4
-	MaxPayload = 1 << 20
-	Hello      = 0
-	Get        = 1
-	Set        = 2
-	Ping       = 3
-	Status     = 0
-	IQ         = 1
-	AF         = 2
-	FFT        = 4
-	DeviceInfo = 0
-	Sync       = 1
-	Pong       = 2
-	Setting    = 3
-	IQ16       = 101
-	AF16       = 201
-	FFT8       = 301
-	StreamMask = 0
-	Enable     = 1
-	IQFormat   = 100
-	IQCenter   = 101
-	FFTCenter  = 201
-	AFFormat   = 0x45530001
-	AFRate     = 0x45530002
-	AFSideband = 0x45530003
-	AFOffset   = 0x45530004
-	I16        = 2
-	USB        = 1
-	LSB        = 2
+	Version     = 0x020006a4
+	MaxPayload  = 1 << 20
+	Hello       = 0
+	Get         = 1
+	Set         = 2
+	Ping        = 3
+	Status      = 0
+	IQ          = 1
+	AF          = 2
+	FFT         = 4
+	DeviceInfo  = 0
+	Sync        = 1
+	Pong        = 2
+	Setting     = 3
+	IQ16        = 101
+	AF16        = 201
+	FFT8        = 301
+	StreamMask  = 0
+	Enable      = 1
+	IQFormat    = 100
+	IQCenter    = 101
+	FFTCenter   = 201
+	AFFormat    = 0x45530001
+	AFRate      = 0x45530002
+	AFSideband  = 0x45530003
+	IQRate      = 0x45530101
+	AFBandwidth = 0x45530005
+	AFOffset    = 0x45530004
+	I16         = 2
+	USB         = 1
+	LSB         = 2
 )
 
 // Reader reads one header and then one payload into caller-owned storage.
