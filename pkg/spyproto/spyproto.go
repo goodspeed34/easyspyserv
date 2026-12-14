@@ -33,14 +33,14 @@ type Frame struct {
 }
 
 func ReadFrame(r io.Reader, maxBytes uint32) (Frame, error) {
-	var f Frame
-	if err := binary.Read(r, binary.LittleEndian, &f.Header); err != nil {
-		return f, err
+	reader := Reader{Input: r}
+	h, err := reader.ReadHeader()
+	if err != nil {
+		return Frame{}, err
 	}
-	if f.Version>>24 != 2 || f.Length > maxBytes {
-		return f, fmt.Errorf("invalid frame header %+v", f.Header)
+	if h.Length > maxBytes {
+		return Frame{}, fmt.Errorf("payload exceeds %d bytes", maxBytes)
 	}
-	f.Payload = make([]byte, f.Length)
-	_, err := io.ReadFull(r, f.Payload)
-	return f, err
+	b, err := reader.ReadPayload(h, nil)
+	return Frame{h, b}, err
 }
