@@ -140,3 +140,47 @@ func BenchmarkSkimmer(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkSkimmer70k measures one 70 kS/s complex IQ stream and four 48 kHz
+// USB AF streams with 3 kHz bandwidth from a 1 MS/s U8 capture.
+func BenchmarkSkimmer70k(b *testing.B) {
+	const rate = 1_000_000
+	iq := channel{input: samples{width: 1}}
+	iq.tune(-65_000, rate)
+	if err := iq.setDDC(iqRate, 70_000, rate); err != nil {
+		b.Fatal(err)
+	}
+	var central centralChannel
+	audio := make([]*audioDSP, 0, 4)
+	for _, offset := range []int32{-26_000, -20_000, -10_000, -4_400} {
+		a := defaultAudio()
+		a.width = 3_000
+		a.offset = offset
+		d := newAudio(a, rate, samples{width: 1})
+		d.useBand(rate)
+		audio = append(audio, d)
+	}
+	block := make([]byte, 8192)
+	for i := range block {
+		block[i] = byte(i * 17)
+	}
+	emit := func([]byte) error { return nil }
+	b.ReportAllocs()
+	b.SetBytes(int64(len(block)))
+	b.ResetTimer()
+	var iqClock uint64
+	for i := 0; i < b.N; i++ {
+		iqClock += 4096 * 70_000
+		want := int(iqClock / rate)
+		iqClock %= rate
+		if got := len(iq.iq(block, 2)); got != want*4 {
+			b.Fatalf("IQ block has %d bytes, want %d", got, want*4)
+		}
+		packet := captureBlock{raw: block, band: central.next(block, rate)}
+		for _, d := range audio {
+			if err := d.processBlock(packet, emit); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+}

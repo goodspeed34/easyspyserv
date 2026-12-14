@@ -106,7 +106,11 @@ try:
             frame(second, 100, 8192)
 finally:
     p.terminate()
-    assert p.wait(timeout=5) == 0
+    status = p.wait(timeout=5)
+    # Python's terminate() uses TerminateProcess on Windows, so a nonzero
+    # process status is expected even when the test itself succeeded.
+    if sys.platform != "win32":
+        assert status == 0
 
 # An idle client releases the sole slot. Continuous IQ is exempt from idle
 # expiry but subject to the configured absolute session duration.
@@ -128,4 +132,6 @@ try:
                     assert f.read(1) == b""
 finally:
     p.terminate()
-    assert p.wait(timeout=5) == 0
+    status = p.wait(timeout=5)
+    if sys.platform != "win32":
+        assert status == 0

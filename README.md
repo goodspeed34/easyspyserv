@@ -123,7 +123,9 @@ The exec backend runs a trusted program in any language. See
 ## Develop and install
 
 Run `go test ./...`, `go vet ./...` and `go test -race ./...` on a race-enabled host.
-On Linux, run `make && python3 tests/smoke.py bin/easyspyserv` for loopback tests covering external drivers, rtl_tcp, combined mode and simultaneous listeners.
+Run `python3 tests/smoke.py bin/easyspyserv` on Linux, or
+`python tests/smoke.py bin/easyspyserv.exe` on Windows, for loopback tests
+covering external drivers, rtl_tcp, combined mode and simultaneous listeners.
 Use `make install PREFIX="$HOME/.local"` with GNU install, then
 `man easyspyserv` and `man 7 easyspyserv-driver`. Use the same prefix with make uninstall.
 
@@ -172,6 +174,10 @@ support it. Build with `go build -tags purego -o bin/easyspyserv-go ./cmd/easysp
 to compare with the portable implementation. Run
 `go test ./internal/server -run '^$' -bench Skimmer -benchmem` to measure
 just the five listeners' DSP.
+For the exact 1 MS/s input, 70 kS/s IQ, and four USB audio streams with
+3 kHz bandwidth, run
+`go test ./internal/server -run '^$' -bench '^BenchmarkSkimmer70k$' -benchmem -benchtime=2s -count=3`.
+This measures DSP without TCP or hardware I/O.
 
 For shared U8 receivers, place nearby USB channels close to the capture
 center to share filtering. At 1 MS/s each complete passband must fit within
